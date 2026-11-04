@@ -4,10 +4,11 @@
 //
 //  Modularized into focused sub-views:
 //  - DashboardView (Coordinator)
-//  - DashboardHeaderView
-//  - DashboardFeaturedAnalyticsView
-//  - DashboardQuickActionsView
-//  - DashboardRecentTransactionsView
+//  - DashboardHeaderView (Net Worth & Monthly Budget Pacing Cards)
+//  - DashboardFeaturedAnalyticsView (Interactive Financial Breakdown)
+//  - DashboardQuickActionsView (1-Tap Quick Actions Bar & Undo Banner)
+//  - DashboardRecentTransactionsView (Recent Transactions List)
+//  - CustomizeQuickActionsView & EditQuickActionSheet
 //
 
 import Foundation
@@ -312,7 +313,10 @@ public struct DashboardView: View {
         )
 
         modelContext.insert(newTx)
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else {
+            modelContext.delete(newTx)
+            return
+        }
 
         let affectedIds = Set([resolvedMethod?.id, resolvedToMethod?.id].compactMap { $0 })
         if !affectedIds.isEmpty {
@@ -351,7 +355,7 @@ public struct DashboardView: View {
         }
     }
 
-    // MARK: - Metrics Calculation
+    // MARK: - Synchronous Metrics Calculation & Auto-Repair
     private func buildMetricsSnapshot(forKey key: Int) -> DashboardMetricsSnapshot {
         let calendar = Calendar.current
         let now = Date()
@@ -412,36 +416,45 @@ public struct DashboardView: View {
             merchantTotals[merch, default: 0.0] += amount
         }
         
+        var cumulative: Double = 0.0
         var trendPoints: [TrendPoint] = []
-        var running: Double = 0.0
+        trendPoints.reserveCapacity(currentDay)
         for day in 1...currentDay {
-            running += dailyTotals[day] ?? 0.0
-            trendPoints.append(TrendPoint(day: day, amount: running))
+            cumulative += dailyTotals[day] ?? 0.0
+            trendPoints.append(TrendPoint(day: day, amount: cumulative))
         }
         
-        let dayOfWeekItems: [DashboardDayItem] = (1...7).map { wd in
-            DashboardDayItem(day: wd, name: weekdayNames[wd - 1], total: weekTotals[wd] ?? 0.0)
+        let weekdayOrder = [2, 3, 4, 5, 6, 7, 1]
+        let dayOfWeekItems = weekdayOrder.map { w in
+            let safeName = (w - 1 >= 0 && w - 1 < weekdayNames.count) ? weekdayNames[w - 1] : "D\(w)"
+            return DashboardDayItem(day: w, name: safeName, total: weekTotals[w] ?? 0.0)
         }
         
-        let cashFlowItems: [DashboardFlowBar] = [
+        let cashFlowItems = [
             DashboardFlowBar(label: incomeLabel, amount: totalIncomeThisMonth, isIncome: true),
             DashboardFlowBar(label: expenseLabel, amount: spentThisMonth, isIncome: false)
         ]
         
-        let categoryItems: [DashboardCatShare] = catTotals
-            .map { DashboardCatShare(name: $0.key, colorHex: catColors[$0.key] ?? "#007AFF", total: $0.value) }
-            .sorted { $0.total > $1.total }
+        let categoryItems = catTotals.map { name, total in
+            DashboardCatShare(name: name, colorHex: catColors[name] ?? "#007AFF", total: total)
+        }
+        .sorted { $0.total > $1.total }
+        .prefix(4)
+        .map { $0 }
         
-        let methodItems: [DashboardMethodItem] = methodTotals
-            .map { DashboardMethodItem(name: $0.key, colorHex: methodColors[$0.key] ?? "#007AFF", total: $0.value) }
-            .sorted { $0.total > $1.total }
+        let methodItems = methodTotals.map { name, total in
+            DashboardMethodItem(name: name, colorHex: methodColors[name] ?? "#007AFF", total: total)
+        }
+        .sorted { $0.total > $1.total }
+        .prefix(3)
+        .map { $0 }
         
-        let merchantItems: [DashboardMerchantItem] = Array(
-            merchantTotals
-                .map { DashboardMerchantItem(name: $0.key, total: $0.value) }
-                .sorted { $0.total > $1.total }
-                .prefix(4)
-        )
+        let merchantItems = merchantTotals.map { name, total in
+            DashboardMerchantItem(name: name, total: total)
+        }
+        .sorted { $0.total > $1.total }
+        .prefix(4)
+        .map { $0 }
         
         return DashboardMetricsSnapshot(
             key: key,
@@ -463,4 +476,5 @@ public struct DashboardView: View {
             WidgetSyncManager.shared.syncWidget(context: modelContext)
         }
     }
+
 }

@@ -306,6 +306,7 @@ public struct PaymentMethodEditSheet: View {
     @State private var accountType: AccountType = .asset
     @State private var balanceString: String = "0"
     @State private var statementDayString: String = ""
+    @State private var showingSaveError: Bool = false
     
     public static let availableIcons = [
         "building.columns.fill", "banknote.fill", "wave.3.forward.circle.fill",
@@ -441,17 +442,25 @@ public struct PaymentMethodEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("Done", lang: appLanguage)) {
-                        saveMethod()
-                        dismiss()
+                        if saveMethod() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .bold()
                 }
             }
+            .alert(L10n.tr("Save Failed", lang: appLanguage), isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not save account.")
+            }
         }
     }
     
-    private func saveMethod() {
+    private func saveMethod() -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawBalance = Double(balanceString.replacingOccurrences(of: ",", with: "")) ?? 0.0
         let safeBalance = rawBalance.isFinite ? rawBalance : 0.0
@@ -482,9 +491,10 @@ public struct PaymentMethodEditSheet: View {
             modelContext.insert(newMethod)
             targetId = newMethod.id
         }
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else { return false }
         AccountBalanceManager.shared.recalculateBalances(forAccountIds: [targetId], context: modelContext)
         WidgetSyncManager.shared.syncWidget(context: modelContext)
+        return true
     }
 }
 
@@ -498,6 +508,7 @@ public struct AdjustBalanceSheet: View {
     
     @State private var newBalanceText: String = ""
     @State private var adjustmentNote: String = "Manual balance sync"
+    @State private var showingSaveError: Bool = false
     
     public init(account: PaymentMethodItem, currency: String, lang: String) {
         self.account = account
@@ -554,22 +565,31 @@ public struct AdjustBalanceSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("Done", lang: lang)) {
-                        applyAdjustment()
-                        dismiss()
+                        if applyAdjustment() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
                     .bold()
                 }
             }
+            .alert(L10n.tr("Save Failed", lang: lang), isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not adjust balance.")
+            }
         }
     }
     
-    private func applyAdjustment() {
-        guard let target = Double(newBalanceText.replacingOccurrences(of: ",", with: "")) else { return }
+    private func applyAdjustment() -> Bool {
+        guard let target = Double(newBalanceText.replacingOccurrences(of: ",", with: "")) else { return false }
         let diff = target - account.currentBalance
         account.initialBalance += diff
         account.currentBalance = target
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else { return false }
         AccountBalanceManager.shared.recalculateBalances(forAccountIds: [account.id], context: modelContext)
         WidgetSyncManager.shared.syncWidget(context: modelContext)
+        return true
     }
 }

@@ -25,6 +25,8 @@ public struct EditTransactionView: View {
     @State private var showingDeleteConfirmation = false
     @State private var showingCategoryManager = false
     @State private var showingPaymentManager = false
+    @State private var showingSaveError = false
+    @FocusState private var isFieldFocused: Bool
     
     public init(item: TransactionItem) {
         self.item = item
@@ -39,12 +41,19 @@ public struct EditTransactionView: View {
         _isExcludedFromBudget = State(initialValue: item.isExcludedFromBudget)
     }
     
+    private var parsedAmount: Double? {
+        let clean = amountString.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let val = Double(clean), val.isFinite, val > 0 else { return nil }
+        return (val * 100).rounded() / 100
+    }
+    
     public var body: some View {
         NavigationStack {
             Form {
                 Section(String(format: "%@ (%@)", L10n.tr("Amount", lang: appLanguage), defaultCurrency)) {
                     TextField("0.00", text: $amountString)
                         .keyboardType(.decimalPad)
+                        .focused($isFieldFocused)
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .foregroundStyle(typeColor)
                         .lineLimit(1)
@@ -82,6 +91,7 @@ public struct EditTransactionView: View {
                 } else {
                     Section("Details") {
                         TextField("Merchant (e.g. Keeta, MTR)", text: $merchant)
+                            .focused($isFieldFocused)
                             .lineLimit(1)
                         
                         Picker("Category", selection: $selectedCategoryId) {
@@ -147,6 +157,7 @@ public struct EditTransactionView: View {
                 
                 Section("Notes (Optional)") {
                     TextField("Add details...", text: $notes)
+                        .focused($isFieldFocused)
                         .lineLimit(1)
                 }
                 
@@ -166,24 +177,39 @@ public struct EditTransactionView: View {
             }
             .navigationTitle("Edit Log")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.tr("Cancel", lang: appLanguage)) { dismiss() }.lineLimit(1)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("Done", lang: appLanguage)) {
-                        saveChanges()
-                        dismiss()
+                        if saveChanges() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
-                    .disabled(Double(amountString) == nil || (Double(amountString) ?? 0) <= 0 || (type == .transfer && (selectedPaymentMethodId == nil || toPaymentMethodId == nil)))
+                    .disabled(parsedAmount == nil || (type == .transfer && (selectedPaymentMethodId == nil || toPaymentMethodId == nil || selectedPaymentMethodId == toPaymentMethodId)))
+                    .bold()
+                    .lineLimit(1)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.tr("Done", lang: appLanguage)) {
+                        isFieldFocused = false
+                    }
                     .bold()
                     .lineLimit(1)
                 }
             }
             .confirmationDialog("Are you sure you want to delete this log?", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
                 Button("Delete Log", role: .destructive) {
-                    deleteItem()
-                    dismiss()
+                    if deleteItem() {
+                        dismiss()
+                    } else {
+                        showingSaveError = true
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             }
@@ -192,6 +218,11 @@ public struct EditTransactionView: View {
             }
             .sheet(isPresented: $showingPaymentManager) {
                 PaymentMethodManagementView()
+            }
+            .alert(L10n.tr("Save Failed", lang: appLanguage), isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not save changes.")
             }
             .onAppear {
                 if selectedCategoryId == nil, let catName = item.category?.name {
@@ -217,8 +248,8 @@ public struct EditTransactionView: View {
         }
     }
     
-    private func saveChanges() {
-        guard let amount = Double(amountString) else { return }
+    private func saveChanges() -> Bool {
+        guard let amount = parsedAmount else { return false }
         let previousAccountIds = Set([item.paymentMethod?.id, item.toPaymentMethod?.id].compactMap { $0 })
         
         let resolvedCategory = categories.first(where: { $0.id == selectedCategoryId })
@@ -299,7 +330,7 @@ public struct EditTransactionView: View {
             item.ruleId = nil
         }
         
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else { return false }
         let updatedAccountIds = Set([resolvedPaymentMethod?.id, type == .transfer ? resolvedToPaymentMethod?.id : nil].compactMap { $0 })
         let affectedIds = previousAccountIds.union(updatedAccountIds)
         AccountBalanceManager.shared.recalculateBalances(
@@ -307,16 +338,18 @@ public struct EditTransactionView: View {
             context: modelContext
         )
         WidgetSyncManager.shared.syncWidget(context: modelContext)
+        return true
     }
     
-    private func deleteItem() {
+    private func deleteItem() -> Bool {
         let affectedIds = Set([item.paymentMethod?.id, item.toPaymentMethod?.id].compactMap { $0 })
         modelContext.delete(item)
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else { return false }
         AccountBalanceManager.shared.recalculateBalances(
             forAccountIds: affectedIds.isEmpty ? nil : affectedIds,
             context: modelContext
         )
         WidgetSyncManager.shared.syncWidget(context: modelContext)
+        return true
     }
 }

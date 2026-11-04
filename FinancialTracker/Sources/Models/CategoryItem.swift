@@ -1,6 +1,9 @@
 import Foundation
 import SwiftData
 
+public typealias CategoryItem = WorthlySchemaV1.CategoryItem
+
+extension WorthlySchemaV1 {
 @Model
 public final class CategoryItem {
     public var id: UUID
@@ -29,4 +32,5 @@ public final class CategoryItem {
         ("Health & Fitness", "heart.fill", "#FF3B30"),
         ("Other", "ellipsis.circle.fill", "#8E8E93")
     ]
+}
 }

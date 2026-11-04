@@ -13,42 +13,57 @@ public final class AppDataStore {
     public static let logger = Logger(subsystem: "com.bryan.FinancialTracker", category: "DataStore")
     private static let oneTimeMigrationKey = "has_completed_autolog_migration_v1_3"
     
-    public static let sharedModelContainer: ModelContainer = {
+    public private(set) static var storeLoadError: String? = nil
+    public private(set) static var lastSaveError: String? = nil
+    public private(set) static var sharedModelContainer: ModelContainer = makeContainer()
+    
+    @discardableResult
+    public static func reloadContainer() -> Bool {
+        sharedModelContainer = makeContainer()
+        return storeLoadError == nil
+    }
+    
+    private static func makeContainer() -> ModelContainer {
         let schema = Schema(versionedSchema: WorthlySchemaV1.self)
         
-        // 1. Attempt Shared App Group SQLite Container
         if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
             let sqliteURL = containerURL.appendingPathComponent("FinancialTracker.sqlite")
             let config = ModelConfiguration(schema: schema, url: sqliteURL, cloudKitDatabase: .none)
             do {
-                return try ModelContainer(for: schema, migrationPlan: WorthlyMigrationPlan.self, configurations: [config])
+                let container = try ModelContainer(for: schema, migrationPlan: WorthlyMigrationPlan.self, configurations: [config])
+                storeLoadError = nil
+                return container
             } catch {
+                storeLoadError = error.localizedDescription
                 logger.error("Failed to open App Group ModelContainer: \(error.localizedDescription, privacy: .public)")
             }
+        } else {
+            storeLoadError = "Shared App Group container (\(appGroupIdentifier)) is unavailable."
+            logger.error("App Group container URL unavailable for \(appGroupIdentifier, privacy: .public)")
         }
         
-        // 2. Fallback to Local App Storage if App Group is unavailable or locked
-        let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false, cloudKitDatabase: .none)
-        do {
-            return try ModelContainer(for: schema, migrationPlan: WorthlyMigrationPlan.self, configurations: [localConfig])
-        } catch {
-            logger.error("Failed to open Local ModelContainer: \(error.localizedDescription, privacy: .public)")
-        }
-        
-        // 3. Fallback to In-Memory Container to prevent app launch crash loops
+        // Unwritable in-memory placeholder solely to keep SwiftUI scene initialization alive while ContentView displays the error screen.
         let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        return (try? ModelContainer(for: schema, configurations: [memoryConfig])) ?? {
-            try! ModelContainer(for: schema)
-        }()
-    }()
+        return try! ModelContainer(for: schema, configurations: [memoryConfig])
+    }
     
-    public static func saveContext(_ context: ModelContext, caller: String = #function) {
+    @discardableResult
+    public static func saveContext(_ context: ModelContext, caller: String = #function) -> Bool {
+        if let loadErr = storeLoadError {
+            lastSaveError = loadErr
+            logger.error("Blocked save in \(caller, privacy: .public): store failed to open (\(loadErr, privacy: .public))")
+            return false
+        }
         do {
             if context.hasChanges {
                 try context.save()
             }
+            lastSaveError = nil
+            return true
         } catch {
+            lastSaveError = error.localizedDescription
             logger.error("SwiftData save failed in \(caller, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
     
@@ -146,7 +161,7 @@ public final class WidgetSyncManager {
             thisMonthItems = try modelContext.fetch(descriptor)
         } catch {
             AppDataStore.logger.error("WidgetSyncManager fetch failed: \(error.localizedDescription, privacy: .public)")
-            thisMonthItems = []
+            return
         }
         // shortcut: sums raw amounts without FX conversion, upgrade to amountInBase when Phase 2 multi-currency lands
         let spent = thisMonthItems.reduce(0.0) { $0 + $1.amount }
@@ -285,7 +300,7 @@ public final class SampleDataSeeder {
             }
         }
         
-        AppDataStore.saveContext(context)
+        guard AppDataStore.saveContext(context) else { return }
         AccountBalanceManager.shared.recalculateBalances(context: context)
         WidgetSyncManager.shared.syncWidget(context: context)
     }
@@ -661,7 +676,13 @@ public final class BackupManager {
             txCount += 1
         }
 
-        AppDataStore.saveContext(context)
+        guard AppDataStore.saveContext(context) else {
+            throw NSError(
+                domain: "WorthlyBackup",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: AppDataStore.lastSaveError ?? "Failed to save restored backup data."]
+            )
+        }
         AccountBalanceManager.shared.recalculateBalances(context: context)
         WidgetSyncManager.shared.syncWidget(context: context)
 

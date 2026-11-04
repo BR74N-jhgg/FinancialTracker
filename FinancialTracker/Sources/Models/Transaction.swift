@@ -23,6 +23,21 @@ public enum RecurrenceFrequency: String, Codable, CaseIterable, Sendable {
     case yearly = "Yearly"
 }
 
+public typealias TransactionItem = WorthlySchemaV1.TransactionItem
+public typealias RecurringRuleItem = WorthlySchemaV1.RecurringRuleItem
+
+public enum WorthlySchemaV1: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(1, 3, 0)
+    
+    public static var models: [any PersistentModel.Type] {
+        [
+            WorthlySchemaV1.TransactionItem.self,
+            WorthlySchemaV1.CategoryItem.self,
+            WorthlySchemaV1.PaymentMethodItem.self,
+            WorthlySchemaV1.RecurringRuleItem.self
+        ]
+    }
+
 @Model
 public final class TransactionItem {
     public var id: UUID = UUID()
@@ -145,18 +160,6 @@ public final class RecurringRuleItem {
     }
 }
 
-// MARK: - SwiftData Versioned Schema & Migration Plan (Phase 1 Foundation)
-public enum WorthlySchemaV1: VersionedSchema {
-    public static var versionIdentifier = Schema.Version(1, 3, 0)
-    
-    public static var models: [any PersistentModel.Type] {
-        [
-            TransactionItem.self,
-            CategoryItem.self,
-            PaymentMethodItem.self,
-            RecurringRuleItem.self
-        ]
-    }
 }
 
 public enum WorthlyMigrationPlan: SchemaMigrationPlan {

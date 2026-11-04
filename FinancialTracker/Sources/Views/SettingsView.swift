@@ -447,8 +447,7 @@ public struct SettingsView: View {
         @Environment(\.dismiss) private var dismiss
         @Environment(\.openURL) private var openURL
         @AppStorage("app_language") private var appLanguage: String = "en"
-        @AppStorage("octopus_shortcut_template_icloud_url") private var templateICloudUrl1: String = "https://www.icloud.com/shortcuts/26d3105cd6524e2e8d1092a1bce902be"
-        @AppStorage("applepay_shortcut_template_icloud_url") private var templateICloudUrl2: String = "https://www.icloud.com/shortcuts/e7d2e52193b042d0af37cdbd677c9125"
+        @AppStorage("shortcut_template_icloud_url") private var templateICloudUrl: String = "https://www.icloud.com/shortcuts/worthly-autolog"
 
         @State private var selectedTab: Int = 0 // 0: Apple Pay Cards, 1: Octopus & Transit
 
@@ -489,9 +488,9 @@ public struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             
-                            HStack(spacing: 7) {
+                            HStack(spacing: 10) {
                                 Button {
-                                    if let url = URL(string: templateICloudUrl1), UIApplication.shared.canOpenURL(url) {
+                                    if let url = URL(string: templateICloudUrl), UIApplication.shared.canOpenURL(url) {
                                         openURL(url)
                                     } else if let shortcutsUrl = URL(string: "shortcuts://") {
                                         openURL(shortcutsUrl)
@@ -499,43 +498,7 @@ public struct SettingsView: View {
                                 } label: {
                                     HStack {
                                         Image(systemName: "arrow.down.circle.fill")
-                                        Text(appLanguage == "zh-HK" ? "下載捷徑範本" : "Install Octopus Template")
-                                            .fontWeight(.semibold)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(Color.blue)
-                                    .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                                .buttonStyle(.plain)
-                                
-                                Button {
-                                    if let shortcutsUrl = URL(string: "shortcuts://") {
-                                        openURL(shortcutsUrl)
-                                    }
-                                } label: {
-                                    Image(systemName: "arrow.up.forward.app")
-                                        .font(.body.weight(.bold))
-                                        .padding(10)
-                                        .background(Color(.tertiarySystemFill))
-                                        .foregroundStyle(.primary)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            
-                            HStack(spacing: 7) {
-                                Button {
-                                    if let url = URL(string: templateICloudUrl2), UIApplication.shared.canOpenURL(url) {
-                                        openURL(url)
-                                    } else if let shortcutsUrl = URL(string: "shortcuts://") {
-                                        openURL(shortcutsUrl)
-                                    }
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "arrow.down.circle.fill")
-                                        Text(appLanguage == "zh-HK" ? "下載捷徑範本" : "Install General Template")
+                                        Text(appLanguage == "zh-HK" ? "下載捷徑範本" : "Install Shortcut Template")
                                             .fontWeight(.semibold)
                                     }
                                     .frame(maxWidth: .infinity)
@@ -857,14 +820,15 @@ public struct RecurringManagementView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(rule.amount.formattedCurrency(rule.currency.isEmpty ? defaultCurrency : rule.currency))
                     .font(.callout.bold())
-                    .foregroundStyle(rule.isPaused ? Color.secondary : (rule.type == .income ? Color.green : Color.primary))                    .lineLimit(1)
+                    .foregroundStyle(rule.isPaused ? Color.secondary : (rule.type == .income ? Color.green : Color.primary))
+                    .lineLimit(1)
                 
                 Button {
                     togglePause(rule)
                 } label: {
                     Text(rule.isPaused ? L10n.tr("Resume", lang: appLanguage) : L10n.tr("Pause", lang: appLanguage))
                         .font(.caption2.weight(.semibold))
-                    .foregroundStyle(rule.isPaused ? Color.green : Color.orange)
+                        .foregroundStyle(rule.isPaused ? .green : .orange)
                 }
                 .buttonStyle(.plain)
             }
@@ -931,6 +895,7 @@ public struct RecurringRuleEditSheet: View {
     @State private var toPaymentMethodId: UUID? = nil
     @State private var isPaused: Bool = false
     @State private var isExcludedFromBudget: Bool = false
+    @State private var showingSaveError: Bool = false
     
     public init(rule: RecurringRuleItem?) {
         self.rule = rule
@@ -1020,18 +985,26 @@ public struct RecurringRuleEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("Save", lang: appLanguage)) {
-                        saveRule()
-                        dismiss()
+                        if saveRule() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (Double(amountString) ?? 0) <= 0 || (type == .transfer && (selectedPaymentMethodId == nil || toPaymentMethodId == nil)))
                     .bold()
                 }
             }
+            .alert(L10n.tr("Save Failed", lang: appLanguage), isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not save recurring rule.")
+            }
         }
     }
     
-    private func saveRule() {
-        guard let amount = Double(amountString), amount > 0 else { return }
+    private func saveRule() -> Bool {
+        guard let amount = Double(amountString), amount > 0 else { return false }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedCategory = type == .transfer ? nil : categories.first(where: { $0.id == selectedCategoryId })
         let resolvedPaymentMethod = paymentMethods.first(where: { $0.id == selectedPaymentMethodId })
@@ -1066,7 +1039,8 @@ public struct RecurringRuleEditSheet: View {
             modelContext.insert(newRule)
         }
         
-        AppDataStore.saveContext(modelContext)
+        guard AppDataStore.saveContext(modelContext) else { return false }
         RecurringPaymentManager.shared.processDueRecurringPayments(context: modelContext)
+        return true
     }
 }

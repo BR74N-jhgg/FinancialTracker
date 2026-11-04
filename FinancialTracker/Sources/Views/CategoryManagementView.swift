@@ -108,6 +108,7 @@ public struct CategoryEditSheet: View {
     @State private var name: String = ""
     @State private var selectedIcon: String = "tag.fill"
     @State private var selectedColorHex: String = "#007AFF"
+    @State private var showingSaveError: Bool = false
     
     public static let availableIcons = [
         "fork.knife", "cup.and.saucer.fill", "tram.fill", "car.fill",
@@ -210,17 +211,25 @@ public struct CategoryEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        saveCategory()
-                        dismiss()
+                        if saveCategory() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .lineLimit(1)
                 }
             }
+            .alert("Save Failed", isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not save category.")
+            }
         }
     }
     
-    private func saveCategory() {
+    private func saveCategory() -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let existing = category {
             existing.name = trimmedName
@@ -230,6 +239,6 @@ public struct CategoryEditSheet: View {
             let newCat = CategoryItem(name: trimmedName, iconName: selectedIcon, colorHex: selectedColorHex)
             modelContext.insert(newCat)
         }
-        AppDataStore.saveContext(modelContext)
+        return AppDataStore.saveContext(modelContext)
     }
 }

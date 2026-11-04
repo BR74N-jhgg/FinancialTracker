@@ -1,6 +1,6 @@
 //
 //  ContentView.swift
-//  FinancialTracker
+//  Worthly
 //
 
 import SwiftUI
@@ -8,16 +8,39 @@ import SwiftData
 
 public struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("app_language") private var appLanguage: String = "en"
     @AppStorage("has_completed_initial_demo_setup_v3") private var hasCompletedInitialSetup: Bool = false
     
     @State private var selectedTab: Int = 0
     @State private var isLoadingScreenVisible: Bool = true
+    @State private var storeError: String? = AppDataStore.storeLoadError
     
     public init() {}
     
     public var body: some View {
         ZStack {
+            if let errorMessage = storeError {
+                ContentUnavailableView {
+                    Label(L10n.tr("Couldn't open your data", lang: appLanguage), systemImage: "exclamationmark.triangle.fill")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    Button(L10n.tr("Retry", lang: appLanguage)) {
+                        if AppDataStore.reloadContainer() {
+                            let freshContext = AppDataStore.sharedModelContainer.mainContext
+                            storeError = nil
+                            seedDefaultsIfNeeded(context: freshContext)
+                            AppDataStore.runOneTimeAutoLogMigrationIfNeeded(context: freshContext)
+                            RecurringPaymentManager.shared.processDueRecurringPayments(context: freshContext)
+                            WidgetSyncManager.shared.syncWidget(context: freshContext)
+                        } else {
+                            storeError = AppDataStore.storeLoadError
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else {
             // Main App Navigation
             TabView(selection: $selectedTab) {
                 DashboardView(onNavigateToAnalytics: {
@@ -51,6 +74,8 @@ public struct ContentView: View {
                     .tag(3)
                     .gesture(swipeGesture(currentTab: 3))
             }
+            .modelContainer(AppDataStore.sharedModelContainer)
+            }
             
             // Initial Launch & Loading Screen
             if isLoadingScreenVisible {
@@ -61,15 +86,29 @@ public struct ContentView: View {
         }
         .environment(\.locale, Locale(identifier: appLanguage))
         .task {
-                    // Run initialization asynchronously
-                    seedDefaultsIfNeeded()
-                    WidgetSyncManager.shared.syncWidget(context: modelContext)
-                    
-                    // Dismiss loading screen immediately with a smooth fade
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        isLoadingScreenVisible = false
-                    }
-                }
+            storeError = AppDataStore.storeLoadError
+            guard storeError == nil else {
+                isLoadingScreenVisible = false
+                return
+            }
+            // 1. Initialize local SwiftData defaults, one-time migration, recurring rules, and widgets (9.1-1 & 9.2-6)
+            seedDefaultsIfNeeded()
+            AppDataStore.runOneTimeAutoLogMigrationIfNeeded(context: modelContext)
+            RecurringPaymentManager.shared.processDueRecurringPayments(context: modelContext)
+            WidgetSyncManager.shared.syncWidget(context: modelContext)
+            
+            // 2. Display smooth launch transition (~950ms)
+            try? await Task.sleep(nanoseconds: 950_000_000)
+            
+            withAnimation(.easeInOut(duration: 0.45)) {
+                isLoadingScreenVisible = false
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active, storeError == nil {
+                RecurringPaymentManager.shared.processDueRecurringPayments(context: modelContext)
+            }
+        }
     }
     
     // Smooth horizontal swipe gesture to switch between pages
@@ -95,10 +134,10 @@ public struct ContentView: View {
             }
     }
     
-    private func seedDefaultsIfNeeded() {
-        // Runs ONCE on initial startup: populates categories, accounts, and sample transactions.
+    private func seedDefaultsIfNeeded(context: ModelContext? = nil) {
+        // Runs ONCE on first launch: seeds default Categories and Accounts.
         guard !hasCompletedInitialSetup else { return }
-        SampleDataSeeder.seedAll(context: modelContext)
+        SampleDataSeeder.seedAll(context: context ?? modelContext)
         hasCompletedInitialSetup = true
     }
 }

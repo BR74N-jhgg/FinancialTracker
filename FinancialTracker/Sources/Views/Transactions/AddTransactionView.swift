@@ -7,7 +7,7 @@ public struct AddTransactionView: View {
     @Query(sort: \CategoryItem.name) private var categories: [CategoryItem]
     @Query(sort: \PaymentMethodItem.name) private var paymentMethods: [PaymentMethodItem]
     
-    @AppStorage("default_payment_method") private var defaultPaymentMethod: String = "Apple Pay"
+    @AppStorage("default_payment_method") private var defaultPaymentMethod: String = "Credit Card"
     @AppStorage("app_language") private var appLanguage: String = "en"
     @AppStorage("default_currency") private var defaultCurrency: String = "HKD"
     
@@ -23,6 +23,7 @@ public struct AddTransactionView: View {
     @State private var recurrence: RecurrenceFrequency = .never
     @State private var showingCategoryManager = false
     @State private var showingPaymentManager = false
+    @State private var showingSaveError = false
     @FocusState private var isFieldFocused: Bool
     
     private var presetMerchant: String = ""
@@ -40,6 +41,12 @@ public struct AddTransactionView: View {
         self.presetCategoryName = presetCategoryName
         self.presetPaymentMethodName = presetPaymentMethodName
         self.presetAmount = presetAmount
+    }
+    
+    private var parsedAmount: Double? {
+        let clean = amountString.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let val = Double(clean), val.isFinite, val > 0 else { return nil }
+        return (val * 100).rounded() / 100
     }
     
     public var body: some View {
@@ -135,7 +142,7 @@ public struct AddTransactionView: View {
                     Button {
                         showingCategoryManager = true
                     } label: {
-                        Label("Manage Categories", systemImage: "tag.fill")
+                        Label(L10n.tr("Manage Categories", lang: appLanguage), systemImage: "tag.fill")
                             .lineLimit(1)
                     }
                     
@@ -147,8 +154,8 @@ public struct AddTransactionView: View {
                     }
                 }
                 
-                Section(appLanguage == "zh-HK" ? "定期重覆記帳" : "Repeating Payment") {
-                    Picker(appLanguage == "zh-HK" ? "週期" : "Repeat", selection: $recurrence) {
+                Section(L10n.tr("Repeating Payment", lang: appLanguage)) {
+                    Picker(L10n.tr("Repeat", lang: appLanguage), selection: $recurrence) {
                         ForEach(RecurrenceFrequency.allCases, id: \.self) { freq in
                             Text(L10n.tr(freq.rawValue, lang: appLanguage)).tag(freq)
                         }
@@ -170,10 +177,13 @@ public struct AddTransactionView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("Done", lang: appLanguage)) {
-                        saveTransaction()
-                        dismiss()
+                        if saveTransaction() {
+                            dismiss()
+                        } else {
+                            showingSaveError = true
+                        }
                     }
-                    .disabled(Double(amountString) == nil || (Double(amountString) ?? 0) <= 0 || (type == .transfer && (selectedPaymentMethod == nil || toPaymentMethod == nil)))
+                    .disabled(parsedAmount == nil || (type == .transfer && (selectedPaymentMethod == nil || toPaymentMethod == nil || selectedPaymentMethod?.id == toPaymentMethod?.id)))
                     .bold()
                     .lineLimit(1)
                 }
@@ -194,6 +204,11 @@ public struct AddTransactionView: View {
             }
             .sheet(isPresented: $showingPaymentManager) {
                 PaymentMethodManagementView()
+            }
+            .alert(L10n.tr("Save Failed", lang: appLanguage), isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(AppDataStore.lastSaveError ?? "Could not save transaction.")
             }
         }
     }
@@ -238,8 +253,8 @@ public struct AddTransactionView: View {
         }
     }
     
-    private func saveTransaction() {
-        guard let amount = Double(amountString) else { return }
+    private func saveTransaction() -> Bool {
+        guard let amount = parsedAmount else { return false }
         
         let finalMerchant: String
         if type == .transfer {
@@ -251,19 +266,7 @@ public struct AddTransactionView: View {
         }
         
         let targetToAccount = type == .transfer ? toPaymentMethod : nil
-        let newItem = TransactionItem(
-            timestamp: date,
-            amount: amount,
-            currency: defaultCurrency,
-            merchant: finalMerchant,
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
-            type: type,
-            category: type == .transfer ? nil : selectedCategory,
-            paymentMethod: selectedPaymentMethod,
-            toPaymentMethod: targetToAccount,
-            isExcludedFromBudget: type == .expense ? isExcludedFromBudget : false
-        )
-        modelContext.insert(newItem)
+        var createdRuleId: UUID? = nil
         
         if recurrence != .never {
             let calendar = Calendar.current
@@ -281,27 +284,44 @@ public struct AddTransactionView: View {
             }()
             
             let rule = RecurringRuleItem(
-                title: finalMerchant,
+                title: finalMerchant.isEmpty ? (selectedCategory?.name ?? "Recurring") : finalMerchant,
                 amount: amount,
                 currency: defaultCurrency,
                 type: type,
                 recurrenceFrequency: recurrence,
                 nextDueDate: nextDue,
                 lastProcessedDate: date,
-                category: selectedCategory,
+                category: type == .transfer ? nil : selectedCategory,
                 paymentMethod: selectedPaymentMethod,
                 toPaymentMethod: targetToAccount,
-                isExcludedFromBudget: isExcludedFromBudget
+                isExcludedFromBudget: type == .expense ? isExcludedFromBudget : false
             )
             modelContext.insert(rule)
+            createdRuleId = rule.id
         }
         
-        AppDataStore.saveContext(modelContext)
+        let newItem = TransactionItem(
+            timestamp: date,
+            amount: amount,
+            currency: defaultCurrency,
+            merchant: finalMerchant,
+            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            type: type,
+            category: type == .transfer ? nil : selectedCategory,
+            paymentMethod: selectedPaymentMethod,
+            toPaymentMethod: targetToAccount,
+            isExcludedFromBudget: type == .expense ? isExcludedFromBudget : false,
+            ruleId: createdRuleId
+        )
+        modelContext.insert(newItem)
+        
+        guard AppDataStore.saveContext(modelContext) else { return false }
         let affectedIds = Set([selectedPaymentMethod?.id, targetToAccount?.id].compactMap { $0 })
         AccountBalanceManager.shared.recalculateBalances(
             forAccountIds: affectedIds.isEmpty ? nil : affectedIds,
             context: modelContext
         )
         WidgetSyncManager.shared.syncWidget(context: modelContext)
+        return true
     }
 }

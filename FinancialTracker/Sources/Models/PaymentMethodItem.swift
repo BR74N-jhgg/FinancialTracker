@@ -1,7 +1,12 @@
+//
+//  PaymentMethodItem.swift
+//  Worthly
+//
+
 import Foundation
 import SwiftData
 
-public enum AccountType: String, Codable, CaseIterable {
+public enum AccountType: String, Codable, CaseIterable, Sendable {
     case asset = "Asset"         // Cash, Bank Savings, Octopus, PayMe
     case liability = "Liability" // Credit Card, Loan
     
@@ -13,16 +18,19 @@ public enum AccountType: String, Codable, CaseIterable {
     }
 }
 
+public typealias PaymentMethodItem = WorthlySchemaV1.PaymentMethodItem
+
+extension WorthlySchemaV1 {
 @Model
 public final class PaymentMethodItem {
-    public var id: UUID
-    public var name: String
-    public var iconName: String
-    public var colorHex: String
-    public var accountTypeRaw: String
-    public var initialBalance: Double
-    public var currentBalance: Double
-    public var statementDay: Int?
+    public var id: UUID = UUID()
+    public var name: String = ""
+    public var iconName: String = "creditcard.fill"
+    public var colorHex: String = "#007AFF"
+    public var accountTypeRaw: String = AccountType.asset.rawValue
+    public var initialBalance: Double = 0.0
+    public var currentBalance: Double = 0.0
+    public var statementDay: Int? = nil
     
     public var accountType: AccountType {
         get { AccountType(rawValue: accountTypeRaw) ?? .asset }
@@ -62,7 +70,7 @@ public final class PaymentMethodItem {
         self.statementDay = statementDay
     }
     
-    public struct DefaultAccountSpec {
+    public struct DefaultAccountSpec: Sendable {
         public let name: String
         public let icon: String
         public let color: String
@@ -71,17 +79,18 @@ public final class PaymentMethodItem {
         public let statementDay: Int?
     }
     
+    /// Clean 0.0 starting balances for new users (9.3 cleanup)
     public static let defaultAccounts: [DefaultAccountSpec] = [
-        DefaultAccountSpec(name: "HSBC Savings", icon: "building.columns.fill", color: "#5856D6", type: .asset, defaultBalance: 50000.0, statementDay: nil),
-        DefaultAccountSpec(name: "BOCHK", icon: "banknote.fill", color: "#10B981", type: .asset, defaultBalance: 20000.0, statementDay: nil),
-        DefaultAccountSpec(name: "Octopus", icon: "wave.3.forward.circle.fill", color: "#FF9500", type: .asset, defaultBalance: 350.0, statementDay: nil),
-        DefaultAccountSpec(name: "Cash", icon: "dollarsign.circle.fill", color: "#34C759", type: .asset, defaultBalance: 800.0, statementDay: nil),
-        DefaultAccountSpec(name: "PayMe", icon: "p.circle.fill", color: "#FF2D55", type: .asset, defaultBalance: 1200.0, statementDay: nil),
-        DefaultAccountSpec(name: "HSBC Red Card", icon: "creditcard.fill", color: "#E11D48", type: .liability, defaultBalance: -2850.0, statementDay: 7),
-        DefaultAccountSpec(name: "Credit Card", icon: "creditcard.fill", color: "#007AFF", type: .liability, defaultBalance: -1420.0, statementDay: 15)
+        DefaultAccountSpec(name: "HSBC Savings", icon: "building.columns.fill", color: "#5856D6", type: .asset, defaultBalance: 0.0, statementDay: nil),
+        DefaultAccountSpec(name: "BOCHK", icon: "banknote.fill", color: "#10B981", type: .asset, defaultBalance: 0.0, statementDay: nil),
+        DefaultAccountSpec(name: "Octopus", icon: "wave.3.forward.circle.fill", color: "#FF9500", type: .asset, defaultBalance: 0.0, statementDay: nil),
+        DefaultAccountSpec(name: "Cash", icon: "dollarsign.circle.fill", color: "#34C759", type: .asset, defaultBalance: 0.0, statementDay: nil),
+        DefaultAccountSpec(name: "PayMe", icon: "p.circle.fill", color: "#FF2D55", type: .asset, defaultBalance: 0.0, statementDay: nil),
+        DefaultAccountSpec(name: "HSBC Red Card", icon: "creditcard.fill", color: "#E11D48", type: .liability, defaultBalance: 0.0, statementDay: 7),
+        DefaultAccountSpec(name: "Credit Card", icon: "creditcard.fill", color: "#007AFF", type: .liability, defaultBalance: 0.0, statementDay: 15)
     ]
     
-    // Legacy mapping support for SettingsView and AnalyticsView
+    // Legacy mapping support
     public static let defaultMethods: [(name: String, icon: String, color: String)] = [
         ("Apple Pay", "apple.logo", "#000000"),
         ("Credit Card", "creditcard.fill", "#007AFF"),
@@ -89,4 +98,5 @@ public final class PaymentMethodItem {
         ("Bank Transfer / FPS", "building.columns.fill", "#5856D6"),
         ("Cash", "banknote.fill", "#34C759")
     ]
+}
 }

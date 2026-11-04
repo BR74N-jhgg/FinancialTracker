@@ -71,11 +71,14 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        if let loadErr = AppDataStore.storeLoadError {
+            return .result(value: "Error: Couldn't open your data (\(loadErr)).")
+        }
         let container = AppDataStore.sharedModelContainer
         let context = container.mainContext
         let currency = UserDefaults.standard.string(forKey: "default_currency") ?? "HKD"
 
-        // 1. Single Upfront Fetch of Accounts and Categories
+        // 1. Single Upfront Fetch of Accounts and Categories (No Duplicate Fetches or Silent try?)
         let existingMethods: [PaymentMethodItem]
         do {
             existingMethods = try context.fetch(FetchDescriptor<PaymentMethodItem>())
@@ -97,7 +100,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             .filter { !$0.isEmpty }
             .joined(separator: " | ")
 
-        // 2. Ignore $0 Entry-Gate / Card Read notifications
+        // 2. Ignore $0 Entry-Gate / Card Read notifications from Apple Wallet
         if (amount == nil || amount == 0) && MerchantRuleEngine.isZeroChargeEntryNotification(combinedAllText) {
             return .result(value: "Skipped: Entry gate / Card Read notification with no charge.")
         }
@@ -124,7 +127,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
 
         let effectiveRawMerchant = extracted.merchant ?? merchant
 
-        // 3. AAVS / Auto Top-Up
+        // 3. Check if this is an Octopus Auto Top-Up (AAVS) or Wallet reload
         if MerchantRuleEngine.isAAVSTopUp(merchant: effectiveRawMerchant, fullText: combinedAllText) {
             let summary = handleAAVSTopUp(
                 amount: positiveAmount,
@@ -135,7 +138,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             return .result(value: summary)
         }
 
-        // 4. Standard Expense Flow
+        // 4. Standard Expense Flow (Passing pre-fetched arrays)
         let resolvedPaymentMethod = resolvePaymentMethod(
             cardOrPass: cardOrPassName ?? notificationText,
             merchantHint: effectiveRawMerchant,
@@ -176,11 +179,14 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         )
 
         context.insert(transaction)
-        AppDataStore.saveContext(context)
+        guard AppDataStore.saveContext(context) else {
+            context.delete(transaction)
+            return .result(value: "Error: Failed to save transaction (\(AppDataStore.lastSaveError ?? "Database error")).")
+        }
 
         RecurringPaymentManager.shared.processDueRecurringPayments(context: context)
         if let pmId = resolvedPaymentMethod?.id {
-            AccountBalanceManager.shared.recalculateBalances(forAccountIds: Set([pmId]), context: context)
+            AccountBalanceManager.shared.recalculateBalances(forAccountIds: [pmId], context: context)
         } else {
             AccountBalanceManager.shared.recalculateBalances(context: context)
         }
@@ -198,9 +204,9 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         return .result(value: summary)
     }
 
-    // MARK: - AAVS Top-Up Handler
+    // MARK: - AAVS Top-Up Handler with Smart Credit Card Priority
     @MainActor
-    private func handleAAVSTopUp(
+    public func handleAAVSTopUp(
         amount: Double,
         currency: String,
         existingMethods: [PaymentMethodItem],
@@ -231,7 +237,10 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             isExcludedFromBudget: false
         )
         context.insert(topUpTx)
-        AppDataStore.saveContext(context)
+        guard AppDataStore.saveContext(context) else {
+            context.delete(topUpTx)
+            return "Error: Failed to save AAVS transfer (\(AppDataStore.lastSaveError ?? "Database error"))."
+        }
 
         RecurringPaymentManager.shared.processDueRecurringPayments(context: context)
         let affectedIds = Set([creditCardAccount?.id, octopusAccount?.id].compactMap { $0 })
@@ -250,11 +259,16 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         )
     }
 
-    /// 4-tier priority for funding credit card
+    /// Selects the funding credit card for AAVS using the 4-tier priority order:
+    /// 1. User's default payment method (if it is a liability account)
+    /// 2. Any account whose name contains "Credit" or "Card"
+    /// 3. Any liability account
+    /// 4. Fallback to first available account
     public static func selectFundingCreditCard(
         from existingMethods: [PaymentMethodItem],
         defaultMethodName: String
     ) -> PaymentMethodItem? {
+        // 1. User's default payment method if it is a liability account
         if !defaultMethodName.isEmpty,
            let defaultLiability = existingMethods.first(where: {
                $0.isLiability &&
@@ -264,6 +278,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             return defaultLiability
         }
 
+        // 2. Account whose name contains "Credit" or "Card"
         if let namedCard = existingMethods.first(where: {
             $0.name.localizedCaseInsensitiveContains("Credit") ||
             $0.name.localizedCaseInsensitiveContains("Card") ||
@@ -272,10 +287,12 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             return namedCard
         }
 
+        // 3. Any liability account
         if let anyLiability = existingMethods.first(where: { $0.isLiability }) {
             return anyLiability
         }
 
+        // 4. Fallback to first account
         return existingMethods.first
     }
 
@@ -289,7 +306,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         return "Auto-logged via Wallet"
     }
 
-    // MARK: - Category Resolver
+    // MARK: - Smart Category Matcher (Uses Pre-Fetched Categories)
     @MainActor
     private func resolveCategory(
         for merchant: String,
@@ -328,7 +345,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         return newCategory
     }
 
-    // MARK: - Payment Method Resolver
+    // MARK: - Smart Payment Method Resolver (Uses Pre-Fetched Accounts)
     @MainActor
     private func resolvePaymentMethod(
         cardOrPass: String?,
@@ -403,7 +420,7 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
     }
 }
 
-// MARK: - App Shortcuts Provider
+// MARK: - App Shortcuts Provider for Siri & Shortcuts Discovery
 public struct FinancialShortcutsProvider: AppShortcutsProvider {
     public static var appShortcuts: [AppShortcut] {
         AppShortcut(
