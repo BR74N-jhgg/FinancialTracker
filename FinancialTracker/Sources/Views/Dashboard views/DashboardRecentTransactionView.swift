@@ -11,17 +11,20 @@ public struct DashboardRecentTransactionsView: View {
     public let transactions: [TransactionItem]
     public let defaultCurrency: String
     public let appLanguage: String
+    public let isPrivacyMode: Bool
     public let onSelectTransaction: (TransactionItem) -> Void
 
     public init(
         transactions: [TransactionItem],
         defaultCurrency: String,
         appLanguage: String,
+        isPrivacyMode: Bool = false,
         onSelectTransaction: @escaping (TransactionItem) -> Void
     ) {
         self.transactions = transactions
         self.defaultCurrency = defaultCurrency
         self.appLanguage = appLanguage
+        self.isPrivacyMode = isPrivacyMode
         self.onSelectTransaction = onSelectTransaction
     }
 
@@ -95,13 +98,18 @@ public struct DashboardRecentTransactionsView: View {
                                 
                                 Spacer()
                                 
-                                if item.type == .transfer {
-                                    Text(String(format: "⇄ %@ %.2f", defaultCurrency, item.amount))
+                                if isPrivacyMode {
+                                    Text("\(defaultCurrency) ••••")
+                                        .font(.callout.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } else if item.type == .transfer {
+                                    Text("⇄ \(item.amount.formattedCurrency(defaultCurrency))")
                                         .font(.callout.weight(.semibold))
                                         .foregroundStyle(Color.orange)
                                         .lineLimit(1)
                                 } else {
-                                    Text(String(format: "%@%@ %.2f", item.type == .income ? "+" : "-", defaultCurrency, item.amount))
+                                    Text("\(item.type == .income ? "+" : "-")\(item.amount.formattedCurrency(defaultCurrency))")
                                         .font(.callout.weight(.semibold))
                                         .foregroundStyle(item.type == .income ? .green : .primary)
                                         .lineLimit(1)

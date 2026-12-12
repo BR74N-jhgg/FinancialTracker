@@ -91,10 +91,11 @@ public struct ContentView: View {
                 isLoadingScreenVisible = false
                 return
             }
-            // 1. Initialize local SwiftData defaults, one-time migration, recurring rules, and widgets (9.1-1 & 9.2-6)
+            // 1. Initialize local SwiftData defaults, one-time migration, recurring rules, balances, and widgets (9.1-1 & 9.2-6)
             seedDefaultsIfNeeded()
             AppDataStore.runOneTimeAutoLogMigrationIfNeeded(context: modelContext)
             RecurringPaymentManager.shared.processDueRecurringPayments(context: modelContext)
+            AccountBalanceManager.shared.recalculateBalances(context: modelContext)
             WidgetSyncManager.shared.syncWidget(context: modelContext)
             
             // 2. Display smooth launch transition (~950ms)

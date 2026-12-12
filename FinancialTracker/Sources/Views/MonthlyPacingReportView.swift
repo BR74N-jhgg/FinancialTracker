@@ -19,6 +19,7 @@ struct MonthlyPacingReportView: View {
     let transactions: [TransactionItem]
     let budget: Double
     let currency: String
+    var referenceMonth: Date = Date()
     @AppStorage("app_language") private var appLanguage: String = "en"
     
     @State private var dailyPacingData: [DayPacing] = []
@@ -31,14 +32,19 @@ struct MonthlyPacingReportView: View {
     @State private var showCumulativeChart: Bool = false
     
     private var calculationKey: Int {
+        let cal = Calendar.current
         var hasher = Hasher()
         hasher.combine(transactions.count)
         hasher.combine(budget)
         hasher.combine(appLanguage)
-        for item in transactions.prefix(10) {
+        hasher.combine(cal.component(.year, from: referenceMonth))
+        hasher.combine(cal.component(.month, from: referenceMonth))
+        for item in transactions {
             hasher.combine(item.id)
             hasher.combine(item.timestamp)
             hasher.combine(item.amount)
+            hasher.combine(item.typeRaw)
+            hasher.combine(item.isExcludedFromBudget)
         }
         return hasher.finalize()
     }
@@ -50,20 +56,22 @@ struct MonthlyPacingReportView: View {
     
     private func computeMetrics() async {
         let inputs: [ExpenseInput] = transactions.compactMap { item in
-            guard item.type == .expense && !item.isExcludedFromBudget else { return nil }
+            guard !item.isDeleted && item.type == .expense && !item.isExcludedFromBudget else { return nil }
             return ExpenseInput(timestamp: item.timestamp, amount: item.amount)
         }
         let b = budget
+        let targetMonth = referenceMonth
         
         let result = await Task.detached(priority: .userInitiated) { () -> ([DayPacing], Double, Int, Int, Int, Int, Double) in
             let calendar = Calendar.current
             let now = Date()
+            let isSameAsCurrentMonth = calendar.isDate(targetMonth, equalTo: now, toGranularity: .month)
             
-            let range = calendar.range(of: .day, in: .month, for: now)
+            let range = calendar.range(of: .day, in: .month, for: targetMonth)
             let totalDays = range?.count ?? 30
-            let currentDay = max(1, calendar.component(.day, from: now))
-            let currentMonth = calendar.component(.month, from: now)
-            let currentYear = calendar.component(.year, from: now)
+            let currentDay = isSameAsCurrentMonth ? max(1, calendar.component(.day, from: now)) : totalDays
+            let currentMonth = calendar.component(.month, from: targetMonth)
+            let currentYear = calendar.component(.year, from: targetMonth)
             
             var dayTotals = [Int: Double]()
             for d in 1...totalDays { dayTotals[d] = 0.0 }

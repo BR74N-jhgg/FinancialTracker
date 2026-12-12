@@ -1,8 +1,6 @@
 //
 //  FinancialTrackerWidgetsControl.swift
-//  FinancialTrackerWidgets
-//
-//  Created by Bryan Cheung on 01/10/2026.
+//  WorthlyWidgets
 //
 
 import AppIntents
@@ -13,65 +11,52 @@ struct FinancialTrackerWidgetsControl: ControlWidget {
     static let kind: String = "com.bryan.FinancialTracker.FinancialTrackerWidgets"
 
     var body: some ControlWidgetConfiguration {
-        AppIntentControlConfiguration(
+        StaticControlConfiguration(
             kind: Self.kind,
             provider: Provider()
-        ) { value in
+        ) { isHidden in
             ControlWidgetToggle(
-                "Start Timer",
-                isOn: value.isRunning,
-                action: StartTimerIntent(value.name)
-            ) { isRunning in
-                Label(isRunning ? "On" : "Off", systemImage: "timer")
+                "Worthly Privacy",
+                isOn: isHidden,
+                action: ToggleWorthlyPrivacyIntent()
+            ) { hidden in
+                Label(
+                    hidden ? "Hidden" : "Visible",
+                    systemImage: hidden ? "eye.slash.fill" : "eye.fill"
+                )
             }
         }
-        .displayName("Timer")
-        .description("A an example control that runs a timer.")
+        .displayName("Worthly Privacy Shield")
+        .description("Instantly hide or reveal balances across Worthly and its widgets.")
     }
 }
 
 extension FinancialTrackerWidgetsControl {
-    struct Value {
-        var isRunning: Bool
-        var name: String
-    }
-
-    struct Provider: AppIntentControlValueProvider {
-        func previewValue(configuration: TimerConfiguration) -> Value {
-            FinancialTrackerWidgetsControl.Value(isRunning: false, name: configuration.timerName)
+    struct Provider: ControlValueProvider {
+        var previewValue: Bool {
+            false
         }
 
-        func currentValue(configuration: TimerConfiguration) async throws -> Value {
-            let isRunning = true // Check if the timer is running
-            return FinancialTrackerWidgetsControl.Value(isRunning: isRunning, name: configuration.timerName)
+        func currentValue() async throws -> Bool {
+            let sharedDefaults = UserDefaults(suiteName: "group.com.financialtracker.app")
+            return sharedDefaults?.bool(forKey: "widget_privacy_mode") ?? false
         }
     }
 }
 
-struct TimerConfiguration: ControlConfigurationIntent {
-    static let title: LocalizedStringResource = "Timer Name Configuration"
+struct ToggleWorthlyPrivacyIntent: SetValueIntent {
+    static let title: LocalizedStringResource = "Toggle Worthly Privacy Mode"
 
-    @Parameter(title: "Timer Name", default: "Timer")
-    var timerName: String
-}
-
-struct StartTimerIntent: SetValueIntent {
-    static let title: LocalizedStringResource = "Start a timer"
-
-    @Parameter(title: "Timer Name")
-    var name: String
-
-    @Parameter(title: "Timer is running")
+    @Parameter(title: "Hide Balances")
     var value: Bool
 
     init() {}
 
-    init(_ name: String) {
-        self.name = name
-    }
-
     func perform() async throws -> some IntentResult {
-        // Start the timer…
+        if let sharedDefaults = UserDefaults(suiteName: "group.com.financialtracker.app") {
+            sharedDefaults.set(value, forKey: "widget_privacy_mode")
+        }
+        WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }

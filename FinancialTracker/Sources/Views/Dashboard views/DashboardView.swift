@@ -49,14 +49,17 @@ public struct DashboardView: View {
         hasher.combine(monthlyBudget)
         hasher.combine(appLanguage)
         hasher.combine(defaultCurrency)
-        for item in transactions.prefix(12) {
+        for item in transactions {
             hasher.combine(item.id)
             hasher.combine(item.amount)
             hasher.combine(item.timestamp)
-            hasher.combine(item.type.rawValue)
+            hasher.combine(item.typeRaw)
             hasher.combine(item.isExcludedFromBudget)
+            hasher.combine(item.merchant)
             hasher.combine(item.category?.name ?? "")
+            hasher.combine(item.category?.colorHex ?? "")
             hasher.combine(item.paymentMethod?.name ?? "")
+            hasher.combine(item.paymentMethod?.colorHex ?? "")
         }
         return hasher.finalize()
     }
@@ -75,16 +78,20 @@ public struct DashboardView: View {
         self.onNavigateToAnalytics = onNavigateToAnalytics
     }
     
+    private var activeAccounts: [PaymentMethodItem] {
+        allAccounts.filter { !$0.isDeleted }
+    }
+    
     private var totalAssets: Double {
-        allAccounts.filter { $0.isAsset }.reduce(0.0) { $0 + $1.currentBalance }
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).assets
     }
     
     private var totalLiabilities: Double {
-        allAccounts.filter { $0.isLiability }.reduce(0.0) { $0 + abs($1.currentBalance) }
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).liabilities
     }
     
     private var netWorth: Double {
-        totalAssets - totalLiabilities
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).netWorth
     }
     
     private var quickActions: [QuickActionItem] {
@@ -135,6 +142,7 @@ public struct DashboardView: View {
                         topMerchants: metrics.topMerchants,
                         defaultCurrency: defaultCurrency,
                         appLanguage: appLanguage,
+                        isPrivacyMode: isPrivacyMode,
                         onNavigateToAnalytics: onNavigateToAnalytics
                     )
                     
@@ -156,6 +164,7 @@ public struct DashboardView: View {
                         transactions: transactions,
                         defaultCurrency: defaultCurrency,
                         appLanguage: appLanguage,
+                        isPrivacyMode: isPrivacyMode,
                         onSelectTransaction: { selectedItemToEdit = $0 }
                     )
                 }
@@ -229,10 +238,11 @@ public struct DashboardView: View {
                 )
             }
             .sheet(isPresented: $showingAccountsManager) {
-                PaymentMethodManagementView()
+                PaymentMethodManagementView(isModal: true)
             }
             .onAppear {
                 recomputeMetrics(forceSyncWidget: true)
+                consumePendingQuickAddIfNeeded()
             }
             .task(id: dashboardCalculationKey) {
                 recomputeMetrics(forceSyncWidget: true)
@@ -240,9 +250,18 @@ public struct DashboardView: View {
             .onChange(of: transactions.count) { _, _ in
                 recomputeMetrics(forceSyncWidget: true)
             }
+            .onChange(of: isPrivacyMode) { _, _ in
+                WidgetSyncManager.shared.syncWidget(context: modelContext)
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
+                    if let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier),
+                       let syncedPrivacy = sharedDefaults.object(forKey: "widget_privacy_mode") as? Bool,
+                       syncedPrivacy != isPrivacyMode {
+                        isPrivacyMode = syncedPrivacy
+                    }
                     recomputeMetrics(forceSyncWidget: false)
+                    consumePendingQuickAddIfNeeded()
                 }
             }
         }
@@ -327,8 +346,7 @@ public struct DashboardView: View {
         recomputeMetrics(forceSyncWidget: true)
 
         #if canImport(UIKit)
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
+        HapticFeedbackManager.shared.playSuccess()
         #endif
 
         let sign = action.transactionType == .income ? "+" : (action.transactionType == .transfer ? "⇄ " : "-")
@@ -376,6 +394,7 @@ public struct DashboardView: View {
         var merchantTotals = [String: Double]()
         
         for item in transactions {
+            guard !item.isDeleted else { continue }
             let isCurrentMonth = calendar.isDate(item.timestamp, equalTo: now, toGranularity: .month)
             
             if item.type == .income {
@@ -385,20 +404,18 @@ public struct DashboardView: View {
                 continue
             }
             
-            guard item.type == .expense else { continue }
+            guard item.type == .expense, isCurrentMonth, !item.isExcludedFromBudget else { continue }
             
             let amount = item.amount
-            let catName = item.category?.name ?? "Other"
+            let catName = item.category?.name ?? L10n.tr("Other", lang: lang)
             let catColor = item.category?.colorHex ?? "#007AFF"
-            let pmName = item.paymentMethod?.name ?? "Other"
+            let pmName = item.paymentMethod?.name ?? L10n.tr("Other", lang: lang)
             let pmColor = item.paymentMethod?.colorHex ?? "#007AFF"
             let merch = item.merchant.isEmpty ? catName : item.merchant
             
-            if isCurrentMonth && !item.isExcludedFromBudget {
-                spentThisMonth += amount
-                let day = calendar.component(.day, from: item.timestamp)
-                dailyTotals[day, default: 0.0] += amount
-            }
+            spentThisMonth += amount
+            let day = calendar.component(.day, from: item.timestamp)
+            dailyTotals[day, default: 0.0] += amount
             
             let weekday = calendar.component(.weekday, from: item.timestamp)
             weekTotals[weekday, default: 0.0] += amount
@@ -475,6 +492,13 @@ public struct DashboardView: View {
         if forceSyncWidget {
             WidgetSyncManager.shared.syncWidget(context: modelContext)
         }
+    }
+    
+    private func consumePendingQuickAddIfNeeded() {
+        guard let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier),
+              sharedDefaults.bool(forKey: "widget_trigger_quick_add") else { return }
+        sharedDefaults.set(false, forKey: "widget_trigger_quick_add")
+        showingAddExpense = true
     }
 
 }

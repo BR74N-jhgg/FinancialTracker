@@ -150,10 +150,14 @@ public final class WidgetSyncManager {
         let calendar = Calendar.current
         let now = Date()
         let startOfMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        let startOfNextMonth = calendar.date(byAdding: .month, value: 1, to: startOfMonth) ?? now.addingTimeInterval(32 * 86400)
         let expenseRaw = TransactionType.expense.rawValue
         let descriptor = FetchDescriptor<TransactionItem>(
             predicate: #Predicate<TransactionItem> { tx in
-                tx.timestamp >= startOfMonth && tx.typeRaw == expenseRaw && !tx.isExcludedFromBudget
+                tx.timestamp >= startOfMonth &&
+                tx.timestamp < startOfNextMonth &&
+                tx.typeRaw == expenseRaw &&
+                !tx.isExcludedFromBudget
             }
         )
         let thisMonthItems: [TransactionItem]
@@ -164,18 +168,37 @@ public final class WidgetSyncManager {
             return
         }
         // shortcut: sums raw amounts without FX conversion, upgrade to amountInBase when Phase 2 multi-currency lands
-        let spent = thisMonthItems.reduce(0.0) { $0 + $1.amount }
+        let spent = thisMonthItems.filter { !$0.isDeleted }.reduce(0.0) { $0 + $1.amount }
         
-        let budget = UserDefaults.standard.double(forKey: "monthly_budget")
-        let activeBudget = budget > 0 ? budget : 15000.0
+        let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier)
+        let standardDefaults = UserDefaults.standard
+        
+        let standardBudget = standardDefaults.double(forKey: "monthly_budget")
+        let sharedBudget = sharedDefaults?.double(forKey: "widget_monthly_budget") ?? 0.0
+        let activeBudget = standardBudget > 0 ? standardBudget : (sharedBudget > 0 ? sharedBudget : 15000.0)
         let remaining = max(0, activeBudget - spent)
-        let currency = UserDefaults.standard.string(forKey: "default_currency") ?? "HKD"
         
-        if let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier) {
+        let currency = standardDefaults.string(forKey: "default_currency")
+            ?? sharedDefaults?.string(forKey: "widget_currency")
+            ?? "HKD"
+        let defaultMethod = standardDefaults.string(forKey: "default_payment_method")
+            ?? sharedDefaults?.string(forKey: "shared_default_payment_method")
+            ?? "Credit Card"
+        let aavsCard = standardDefaults.string(forKey: "aavs_funding_card")
+            ?? sharedDefaults?.string(forKey: "shared_aavs_funding_card")
+            ?? ""
+        let isPrivacy = standardDefaults.object(forKey: "is_privacy_mode") != nil
+            ? standardDefaults.bool(forKey: "is_privacy_mode")
+            : (sharedDefaults?.bool(forKey: "widget_privacy_mode") ?? false)
+        
+        if let sharedDefaults = sharedDefaults {
             sharedDefaults.set(spent, forKey: "widget_spent_this_month")
             sharedDefaults.set(activeBudget, forKey: "widget_monthly_budget")
             sharedDefaults.set(remaining, forKey: "widget_remaining_budget")
             sharedDefaults.set(currency, forKey: "widget_currency")
+            sharedDefaults.set(defaultMethod, forKey: "shared_default_payment_method")
+            sharedDefaults.set(aavsCard, forKey: "shared_aavs_funding_card")
+            sharedDefaults.set(isPrivacy, forKey: "widget_privacy_mode")
             sharedDefaults.set(now.timeIntervalSince1970, forKey: "widget_last_sync_time")
         }
         
@@ -242,17 +265,19 @@ public final class AccountBalanceManager {
     
     public func calculateNetWorth(accounts: [PaymentMethodItem]) -> (assets: Double, liabilities: Double, netWorth: Double) {
         var totalAssets: Double = 0.0
-        var totalLiabilities: Double = 0.0
+        var signedLiabilitiesSum: Double = 0.0
+        var netWorth: Double = 0.0
         
         for acc in accounts {
             guard !acc.isDeleted else { continue }
+            netWorth += acc.currentBalance
             if acc.isAsset {
                 totalAssets += acc.currentBalance
             } else {
-                totalLiabilities += abs(acc.currentBalance)
+                signedLiabilitiesSum += acc.currentBalance
             }
         }
-        let netWorth = totalAssets - totalLiabilities
+        let totalLiabilities = max(0.0, -signedLiabilitiesSum)
         return (totalAssets, totalLiabilities, netWorth)
     }
 }

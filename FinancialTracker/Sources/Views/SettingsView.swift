@@ -92,12 +92,21 @@ public struct SettingsView: View {
             }
             .onAppear {
                 budgetString = String(format: "%.0f", monthlyBudget)
+                if !paymentMethods.isEmpty && !paymentMethods.contains(where: { $0.name == defaultPaymentMethod }) {
+                    defaultPaymentMethod = paymentMethods.first?.name ?? defaultPaymentMethod
+                }
                 ThemeManager.shared.applyTheme(appAppearance)
             }
             .onChange(of: appAppearance) { _, newValue in
                 ThemeManager.shared.applyTheme(newValue)
             }
             .onChange(of: defaultCurrency) { _, _ in
+                WidgetSyncManager.shared.syncWidget(context: modelContext)
+            }
+            .onChange(of: defaultPaymentMethod) { _, _ in
+                WidgetSyncManager.shared.syncWidget(context: modelContext)
+            }
+            .onChange(of: aavsFundingCard) { _, _ in
                 WidgetSyncManager.shared.syncWidget(context: modelContext)
             }
             .onChange(of: budgetString) { _, newValue in

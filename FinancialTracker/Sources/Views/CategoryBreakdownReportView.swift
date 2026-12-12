@@ -21,9 +21,14 @@ struct CategoryBreakdownReportView: View {
         var hasher = Hasher()
         hasher.combine(transactions.count)
         hasher.combine(appLanguage)
-        if let first = transactions.first {
-            hasher.combine(first.timestamp)
-            hasher.combine(first.amount)
+        for item in transactions {
+            hasher.combine(item.id)
+            hasher.combine(item.amount)
+            hasher.combine(item.typeRaw)
+            hasher.combine(item.isExcludedFromBudget)
+            hasher.combine(item.category?.name)
+            hasher.combine(item.category?.iconName)
+            hasher.combine(item.category?.colorHex)
         }
         return hasher.finalize()
     }
@@ -38,7 +43,7 @@ struct CategoryBreakdownReportView: View {
     private func computeMetrics() async {
         let defaultCat = L10n.tr("Uncategorized", lang: appLanguage)
         let inputs: [CatInput] = transactions.compactMap { item in
-            guard item.type == .expense && !item.isExcludedFromBudget && !item.isExcludedFromBudget else { return nil }
+            guard !item.isDeleted && item.type == .expense && !item.isExcludedFromBudget else { return nil }
             let name = item.category?.name ?? defaultCat
             let icon = item.category?.iconName ?? "tag.fill"
             let color = item.category?.colorHex ?? "#8E8E93"

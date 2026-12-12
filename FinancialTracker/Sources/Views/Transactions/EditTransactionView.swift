@@ -217,7 +217,7 @@ public struct EditTransactionView: View {
                 CategoryManagementView()
             }
             .sheet(isPresented: $showingPaymentManager) {
-                PaymentMethodManagementView()
+                PaymentMethodManagementView(isModal: true)
             }
             .alert(L10n.tr("Save Failed", lang: appLanguage), isPresented: $showingSaveError) {
                 Button("OK", role: .cancel) {}

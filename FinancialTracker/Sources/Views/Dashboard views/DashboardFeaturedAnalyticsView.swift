@@ -17,6 +17,7 @@ public struct DashboardFeaturedAnalyticsView: View {
     public let topMerchants: [DashboardMerchantItem]
     public let defaultCurrency: String
     public let appLanguage: String
+    public let isPrivacyMode: Bool
     public var onNavigateToAnalytics: (() -> Void)?
 
     public init(
@@ -28,6 +29,7 @@ public struct DashboardFeaturedAnalyticsView: View {
         topMerchants: [DashboardMerchantItem],
         defaultCurrency: String,
         appLanguage: String,
+        isPrivacyMode: Bool = false,
         onNavigateToAnalytics: (() -> Void)? = nil
     ) {
         self._activeSnapshot = activeSnapshot
@@ -38,6 +40,7 @@ public struct DashboardFeaturedAnalyticsView: View {
         self.topMerchants = topMerchants
         self.defaultCurrency = defaultCurrency
         self.appLanguage = appLanguage
+        self.isPrivacyMode = isPrivacyMode
         self.onNavigateToAnalytics = onNavigateToAnalytics
     }
 
@@ -65,7 +68,7 @@ public struct DashboardFeaturedAnalyticsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 switch activeSnapshot {
                 case "categories":
-                    MiniCategorySnapshot(data: categories, currency: defaultCurrency)
+                    MiniCategorySnapshot(data: categories, currency: defaultCurrency, isPrivacyMode: isPrivacyMode)
                 case "cashFlow":
                     MiniCashFlowSnapshot(data: cashFlow)
                 case "paymentMethods":

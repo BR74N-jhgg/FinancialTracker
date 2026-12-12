@@ -192,17 +192,25 @@ public struct DashboardHeaderView: View {
                 .tint(budgetProgress > 0.9 ? .red : (budgetProgress > 0.75 ? .orange : .blue))
             
             HStack {
-                Text("\(L10n.tr("Budget", lang: appLanguage)): \(defaultCurrency) \(monthlyBudget.financialIntegerFormatted)")
+                Text("\(L10n.tr("Budget", lang: appLanguage)): \(isPrivacyMode ? "••••" : "\(defaultCurrency) \(monthlyBudget.financialIntegerFormatted)")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 
                 Spacer()
                 
-                Text("\(remainingBudget.formattedCurrency(defaultCurrency)) \(L10n.tr("remaining", lang: appLanguage))")
-                    .font(.caption)
-                    .foregroundStyle(budgetProgress > 0.9 ? .red : .green)
-                    .lineLimit(1)
+                if monthlyBudget > 0 && totalSpentThisMonth > monthlyBudget {
+                    let overAmount = totalSpentThisMonth - monthlyBudget
+                    Text("\(isPrivacyMode ? "••••" : overAmount.formattedCurrency(defaultCurrency)) \(L10n.tr("Over Budget", lang: appLanguage))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                } else {
+                    Text("\(isPrivacyMode ? "••••" : remainingBudget.formattedCurrency(defaultCurrency)) \(L10n.tr("remaining", lang: appLanguage))")
+                        .font(.caption)
+                        .foregroundStyle(budgetProgress > 0.9 ? .red : .green)
+                        .lineLimit(1)
+                }
             }
             
             if monthlyTrendData.isEmpty || (totalSpentThisMonth == 0 && monthlyBudget <= 0) {
@@ -223,12 +231,12 @@ public struct DashboardHeaderView: View {
                         Image(systemName: "hand.point.up.left.fill")
                             .font(.caption2)
                             .foregroundStyle(.blue)
-                        Text("Day \(selectedDay): \(point.amount.formattedCurrency(defaultCurrency))")
+                        Text("Day \(selectedDay): \(isPrivacyMode ? "••••" : point.amount.formattedCurrency(defaultCurrency))")
                             .font(.caption2.bold())
                             .foregroundStyle(.primary)
                         Spacer()
                         if monthlyBudget > 0 {
-                            Text("Pace: \(targetForDay.formattedCurrency(defaultCurrency))")
+                            Text("Pace: \(isPrivacyMode ? "••••" : targetForDay.formattedCurrency(defaultCurrency))")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -236,14 +244,15 @@ public struct DashboardHeaderView: View {
                         Circle()
                             .fill(isUnderPace ? Color.green : Color.orange)
                             .frame(width: 6, height: 6)
+                        let formattedDelta = isPrivacyMode ? "••••" : abs(paceDelta).formattedCurrency(defaultCurrency)
                         Text(
                             isUnderPace
                             ? (appLanguage == "zh-HK"
-                                ? "進度良好 • 比預算進度少 \(abs(paceDelta).formattedCurrency(defaultCurrency))"
-                                : "On Track • \(abs(paceDelta).formattedCurrency(defaultCurrency)) under pace")
+                                ? "進度良好 • 比預算進度少 \(formattedDelta)"
+                                : "On Track • \(formattedDelta) under pace")
                             : (appLanguage == "zh-HK"
-                                ? "注意進度 • 比預算進度多 \(abs(paceDelta).formattedCurrency(defaultCurrency))"
-                                : "Pacing High • \(abs(paceDelta).formattedCurrency(defaultCurrency)) over pace")
+                                ? "注意進度 • 比預算進度多 \(formattedDelta)"
+                                : "Pacing High • \(formattedDelta) over pace")
                         )
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(isUnderPace ? .green : .orange)

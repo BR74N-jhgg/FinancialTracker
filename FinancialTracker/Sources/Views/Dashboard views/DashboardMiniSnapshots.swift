@@ -164,17 +164,19 @@ public struct MiniCashFlowSnapshot: View {
 public struct MiniCategorySnapshot: View {
     let data: [DashboardCatShare]
     let currency: String
+    var isPrivacyMode: Bool = false
     
-    public init(data: [DashboardCatShare], currency: String) {
+    public init(data: [DashboardCatShare], currency: String, isPrivacyMode: Bool = false) {
         self.data = data
         self.currency = currency
+        self.isPrivacyMode = isPrivacyMode
     }
     
     public var body: some View {
         if data.isEmpty {
             HStack {
                 Spacer()
-                Text("No category data yet")
+                Text("No category data this month")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 36)
@@ -202,7 +204,7 @@ public struct MiniCategorySnapshot: View {
                                 .font(.caption)
                                 .lineLimit(1)
                             Spacer()
-                            Text(String(format: "%@ %.0f", currency, item.total))
+                            Text(isPrivacyMode ? "••••" : String(format: "%@ %.0f", currency, item.total))
                                 .font(.caption.bold())
                                 .lineLimit(1)
                         }
@@ -222,16 +224,27 @@ public struct MiniPaymentMethodSnapshot: View {
     }
     
     public var body: some View {
-        VStack(spacing: 8) {
-            Chart(data) { item in
-                BarMark(
-                    x: .value("Amount", item.total),
-                    y: .value("Method", item.name)
-                )
-                .foregroundStyle(Color(hex: item.colorHex).gradient)
-                .cornerRadius(4)
+        if data.isEmpty {
+            HStack {
+                Spacer()
+                Text("No payment activity this month")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 36)
+                Spacer()
             }
-            .frame(height: 110)
+        } else {
+            VStack(spacing: 8) {
+                Chart(data) { item in
+                    BarMark(
+                        x: .value("Amount", item.total),
+                        y: .value("Method", item.name)
+                    )
+                    .foregroundStyle(Color(hex: item.colorHex).gradient)
+                    .cornerRadius(4)
+                }
+                .frame(height: 110)
+            }
         }
     }
 }
@@ -244,15 +257,26 @@ public struct MiniTopMerchantsSnapshot: View {
     }
     
     public var body: some View {
-        Chart(data) { item in
-            BarMark(
-                x: .value("Amount", item.total),
-                y: .value("Merchant", item.name)
-            )
-            .foregroundStyle(Color.indigo.gradient)
-            .cornerRadius(4)
+        if data.isEmpty {
+            HStack {
+                Spacer()
+                Text("No merchant spending this month")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 36)
+                Spacer()
+            }
+        } else {
+            Chart(data) { item in
+                BarMark(
+                    x: .value("Amount", item.total),
+                    y: .value("Merchant", item.name)
+                )
+                .foregroundStyle(Color.indigo.gradient)
+                .cornerRadius(4)
+            }
+            .frame(height: 110)
         }
-        .frame(height: 110)
     }
 }
 

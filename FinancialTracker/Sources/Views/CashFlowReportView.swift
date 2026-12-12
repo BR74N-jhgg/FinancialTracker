@@ -22,9 +22,11 @@ struct CashFlowReportView: View {
         var hasher = Hasher()
         hasher.combine(transactions.count)
         hasher.combine(appLanguage)
-        if let first = transactions.first {
-            hasher.combine(first.timestamp)
-            hasher.combine(first.amount)
+        for item in transactions {
+            hasher.combine(item.id)
+            hasher.combine(item.amount)
+            hasher.combine(item.typeRaw)
+            hasher.combine(item.isExcludedFromBudget)
         }
         return hasher.finalize()
     }
@@ -35,8 +37,18 @@ struct CashFlowReportView: View {
     }
     
     private func computeMetrics() async {
-        let inputs: [FlowInput] = transactions.map { item in
-            FlowInput(isIncome: item.type == .income, amount: item.amount)
+        let inputs: [FlowInput] = transactions.compactMap { item in
+            guard !item.isDeleted else { return nil }
+            switch item.type {
+            case .income:
+                return FlowInput(isIncome: true, amount: item.amount)
+            case .expense:
+                guard !item.isExcludedFromBudget else { return nil }
+                return FlowInput(isIncome: false, amount: item.amount)
+            case .transfer:
+                // Never treat internal account transfers or AAVS top-ups as expenses
+                return nil
+            }
         }
         let incomeLabel = L10n.tr("Income", lang: appLanguage)
         let expenseLabel = L10n.tr("Expense", lang: appLanguage)

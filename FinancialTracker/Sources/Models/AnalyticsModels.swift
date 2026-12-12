@@ -6,6 +6,45 @@
 import SwiftUI
 import Charts
 
+public enum AnalyticsTimePeriod: String, CaseIterable, Identifiable, Sendable {
+    case thisMonth = "This Month"
+    case lastMonth = "Last Month"
+    case last3Months = "3 Months"
+    case thisYear = "This Year"
+    case allTime = "All Time"
+    
+    public var id: String { rawValue }
+    
+    public func filter(_ transactions: [TransactionItem], referenceDate: Date = Date()) -> [TransactionItem] {
+        let calendar = Calendar.current
+        let active = transactions.filter { !$0.isDeleted }
+        
+        switch self {
+        case .thisMonth:
+            return active.filter { calendar.isDate($0.timestamp, equalTo: referenceDate, toGranularity: .month) }
+        case .lastMonth:
+            guard let prevMonth = calendar.date(byAdding: .month, value: -1, to: referenceDate) else { return [] }
+            return active.filter { calendar.isDate($0.timestamp, equalTo: prevMonth, toGranularity: .month) }
+        case .last3Months:
+            let startOfThisMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: referenceDate)) ?? referenceDate
+            let startOfWindow = calendar.date(byAdding: .month, value: -2, to: startOfThisMonth) ?? startOfThisMonth
+            let endOfWindow = calendar.date(byAdding: .month, value: 1, to: startOfThisMonth) ?? referenceDate.addingTimeInterval(32 * 86400)
+            return active.filter { $0.timestamp >= startOfWindow && $0.timestamp < endOfWindow }
+        case .thisYear:
+            return active.filter { calendar.isDate($0.timestamp, equalTo: referenceDate, toGranularity: .year) }
+        case .allTime:
+            return active
+        }
+    }
+    
+    public func pacingReferenceMonth(from referenceDate: Date = Date()) -> Date {
+        if self == .lastMonth {
+            return Calendar.current.date(byAdding: .month, value: -1, to: referenceDate) ?? referenceDate
+        }
+        return referenceDate
+    }
+}
+
 public enum AnalyticsReportType: String, CaseIterable, Identifiable {
     case dayOfWeek = "Day of Week"         // Option 3 (Default)
     case monthlyPacing = "Monthly Pacing"  // Option 1

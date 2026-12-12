@@ -12,17 +12,65 @@ public struct AnalyticsView: View {
     @AppStorage("monthly_budget") private var monthlyBudget: Double = 15000.0
     @AppStorage("default_currency") private var defaultCurrency: String = "HKD"
     @AppStorage("app_language") private var appLanguage: String = "en"
+    @AppStorage("analytics_time_period") private var selectedPeriodRaw: String = AnalyticsTimePeriod.thisMonth.rawValue
+    @AppStorage("is_privacy_mode") private var isPrivacyMode: Bool = false
     
     // Default to Day of Week
     @State private var selectedReport: AnalyticsReportType = .dayOfWeek
+    
+    private var selectedPeriod: AnalyticsTimePeriod {
+        get { AnalyticsTimePeriod(rawValue: selectedPeriodRaw) ?? .thisMonth }
+        nonmutating set { selectedPeriodRaw = newValue.rawValue }
+    }
+    
+    private var periodTransactions: [TransactionItem] {
+        selectedPeriod.filter(transactions)
+    }
+    
+    private var periodTotals: (expense: Double, income: Double) {
+        var exp: Double = 0.0
+        var inc: Double = 0.0
+        for tx in periodTransactions {
+            if tx.type == .expense && !tx.isExcludedFromBudget {
+                exp += tx.amount
+            } else if tx.type == .income {
+                inc += tx.amount
+            }
+        }
+        return (exp, inc)
+    }
     
     public init() {}
     
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    // Report Type Horizontal Selector
+                VStack(spacing: 16) {
+                    // 1. Time Period Filter Bar
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(AnalyticsTimePeriod.allCases) { period in
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        selectedPeriodRaw = period.rawValue
+                                    }
+                                } label: {
+                                    Text(L10n.tr(period.rawValue, lang: appLanguage))
+                                        .font(.caption.weight(selectedPeriod == period ? .bold : .medium))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(selectedPeriod == period ? Color.primary : Color(.tertiarySystemFill))
+                                        .foregroundStyle(selectedPeriod == period ? Color(.systemBackground) : Color.primary)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 4)
+                    }
+                    
+                    // 2. Report Type Horizontal Selector
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(AnalyticsReportType.allCases) { report in
@@ -46,7 +94,47 @@ public struct AnalyticsView: View {
                             }
                         }
                         .padding(.horizontal)
-                        .padding(.top, 4)
+                    }
+                    
+                    // 3. Compact Period Summary Strip
+                    if !periodTransactions.isEmpty {
+                        let totals = periodTotals
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.tr(selectedPeriod.rawValue, lang: appLanguage))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Text("\(periodTransactions.count) \(L10n.tr("transactions", lang: appLanguage))")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.primary)
+                            }
+                            Spacer()
+                            HStack(spacing: 14) {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(L10n.tr("Expense", lang: appLanguage))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Text(isPrivacyMode ? "••••" : totals.expense.formattedCurrency(defaultCurrency))
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.primary)
+                                }
+                                if totals.income > 0 {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(L10n.tr("Income", lang: appLanguage))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                        Text(isPrivacyMode ? "••••" : "+\(totals.income.formattedCurrency(defaultCurrency))")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.green)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal)
                     }
                     
                     if transactions.isEmpty {
@@ -56,21 +144,38 @@ public struct AnalyticsView: View {
                             description: Text(L10n.tr("Log your daily expenses and income to see detailed financial trends and analytics.", lang: appLanguage))
                         )
                         .padding(.top, 40)
+                    } else if periodTransactions.isEmpty && selectedReport != .monthlyPacing {
+                        ContentUnavailableView {
+                            Label(L10n.tr("No Data in This Period", lang: appLanguage), systemImage: "calendar.badge.exclamationmark")
+                        } description: {
+                            Text(L10n.tr("No transactions were logged during the selected time range.", lang: appLanguage))
+                        } actions: {
+                            Button(L10n.tr("View All Time", lang: appLanguage)) {
+                                selectedPeriodRaw = AnalyticsTimePeriod.allTime.rawValue
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(.top, 32)
                     } else {
                         // Render the Selected Modular Report
                         switch selectedReport {
                         case .dayOfWeek:
-                            DayOfWeekReportView(transactions: transactions, currency: defaultCurrency)
+                            DayOfWeekReportView(transactions: periodTransactions, currency: defaultCurrency)
                         case .monthlyPacing:
-                            MonthlyPacingReportView(transactions: transactions, budget: monthlyBudget, currency: defaultCurrency)
+                            MonthlyPacingReportView(
+                                transactions: transactions,
+                                budget: monthlyBudget,
+                                currency: defaultCurrency,
+                                referenceMonth: selectedPeriod.pacingReferenceMonth()
+                            )
                         case .cashFlow:
-                            CashFlowReportView(transactions: transactions, currency: defaultCurrency)
+                            CashFlowReportView(transactions: periodTransactions, currency: defaultCurrency)
                         case .paymentMethods:
-                            PaymentMethodsReportView(transactions: transactions, currency: defaultCurrency)
+                            PaymentMethodsReportView(transactions: periodTransactions, currency: defaultCurrency)
                         case .topMerchants:
-                            TopMerchantsReportView(transactions: transactions, currency: defaultCurrency)
+                            TopMerchantsReportView(transactions: periodTransactions, currency: defaultCurrency)
                         case .categories:
-                            CategoryBreakdownReportView(transactions: transactions, currency: defaultCurrency)
+                            CategoryBreakdownReportView(transactions: periodTransactions, currency: defaultCurrency)
                         }
                     }
                 }

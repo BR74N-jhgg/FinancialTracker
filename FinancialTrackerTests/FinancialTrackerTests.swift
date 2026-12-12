@@ -264,4 +264,44 @@ struct IntentParsingTests {
         let restoredAccounts = try context2.fetch(FetchDescriptor<PaymentMethodItem>())
         #expect(abs((restoredAccounts.first?.currentBalance ?? 0.0) - 54.50) < 0.001)
     }
+
+    // MARK: - 10. Signed Liability Credit Card Refund Net Worth Handling
+    @MainActor
+    @Test("Handles positive credit card overpayment/refund without inflating liabilities")
+    func testPositiveLiabilityRefundNetWorth() {
+        let savings = PaymentMethodItem(name: "HSBC Savings", accountType: .asset, initialBalance: 10000.0, currentBalance: 10000.0)
+        let refundedCard = PaymentMethodItem(name: "HSBC Red Card", accountType: .liability, initialBalance: 0.0, currentBalance: 200.0)
+
+        let summary = AccountBalanceManager.shared.calculateNetWorth(accounts: [savings, refundedCard])
+        #expect(abs(summary.assets - 10000.0) < 0.001)
+        #expect(abs(summary.liabilities - 0.0) < 0.001)
+        #expect(abs(summary.netWorth - 10200.0) < 0.001)
+    }
+
+    // MARK: - 11. AnalyticsTimePeriod Filtering
+    @MainActor
+    @Test("Filters transactions accurately across This Month, Last Month, 3 Months, This Year, and All Time")
+    func testAnalyticsTimePeriodFiltering() throws {
+        let calendar = Calendar.current
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 10
+        comps.day = 15
+        comps.hour = 12
+        let refDate = calendar.date(from: comps)!
+
+        let txThisMonth = TransactionItem(timestamp: refDate, amount: 100, merchant: "Oct Item")
+        let txLastMonth = TransactionItem(timestamp: calendar.date(byAdding: .month, value: -1, to: refDate)!, amount: 200, merchant: "Sep Item")
+        let txTwoMonthsAgo = TransactionItem(timestamp: calendar.date(byAdding: .month, value: -2, to: refDate)!, amount: 300, merchant: "Aug Item")
+        let txEarlierThisYear = TransactionItem(timestamp: calendar.date(byAdding: .month, value: -6, to: refDate)!, amount: 400, merchant: "Apr Item")
+        let txLastYear = TransactionItem(timestamp: calendar.date(byAdding: .year, value: -1, to: refDate)!, amount: 500, merchant: "2025 Item")
+
+        let all = [txThisMonth, txLastMonth, txTwoMonthsAgo, txEarlierThisYear, txLastYear]
+
+        #expect(AnalyticsTimePeriod.thisMonth.filter(all, referenceDate: refDate).count == 1)
+        #expect(AnalyticsTimePeriod.lastMonth.filter(all, referenceDate: refDate).count == 1)
+        #expect(AnalyticsTimePeriod.last3Months.filter(all, referenceDate: refDate).count == 3)
+        #expect(AnalyticsTimePeriod.thisYear.filter(all, referenceDate: refDate).count == 4)
+        #expect(AnalyticsTimePeriod.allTime.filter(all, referenceDate: refDate).count == 5)
+    }
 }

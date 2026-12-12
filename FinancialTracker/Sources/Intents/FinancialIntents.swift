@@ -76,7 +76,13 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         }
         let container = AppDataStore.sharedModelContainer
         let context = container.mainContext
-        let currency = UserDefaults.standard.string(forKey: "default_currency") ?? "HKD"
+        let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier)
+        let currency = UserDefaults.standard.string(forKey: "default_currency")
+            ?? sharedDefaults?.string(forKey: "widget_currency")
+            ?? "HKD"
+
+        // Ensure default categories and accounts are seeded if Shortcuts fires before first launch
+        SampleDataSeeder.seedAll(context: context)
 
         // 1. Single Upfront Fetch of Accounts and Categories (No Duplicate Fetches or Silent try?)
         let existingMethods: [PaymentMethodItem]
@@ -212,10 +218,15 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
         existingMethods: [PaymentMethodItem],
         in context: ModelContext
     ) -> String {
-        let aavsFundingCard = UserDefaults.standard.string(forKey: "aavs_funding_card") ?? ""
+        let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier)
+        let aavsFundingCard = UserDefaults.standard.string(forKey: "aavs_funding_card")
+            ?? sharedDefaults?.string(forKey: "shared_aavs_funding_card")
+            ?? ""
         let defaultMethodName = !aavsFundingCard.isEmpty
             ? aavsFundingCard
-            : (UserDefaults.standard.string(forKey: "default_payment_method") ?? "Credit Card")
+            : (UserDefaults.standard.string(forKey: "default_payment_method")
+                ?? sharedDefaults?.string(forKey: "shared_default_payment_method")
+                ?? "Credit Card")
         let creditCardAccount = Self.selectFundingCreditCard(
             from: existingMethods,
             defaultMethodName: defaultMethodName
@@ -404,7 +415,10 @@ public struct AutoLogWalletPaymentIntent: AppIntent {
             return newMethod
         }
 
-        let defaultName = UserDefaults.standard.string(forKey: "default_payment_method") ?? "Credit Card"
+        let sharedDefaults = UserDefaults(suiteName: AppDataStore.appGroupIdentifier)
+        let defaultName = UserDefaults.standard.string(forKey: "default_payment_method")
+            ?? sharedDefaults?.string(forKey: "shared_default_payment_method")
+            ?? "Credit Card"
         if let defaultMatch = existingMethods.first(where: {
             $0.name.localizedCaseInsensitiveCompare(defaultName) == .orderedSame ||
             $0.name.localizedCaseInsensitiveContains(defaultName)

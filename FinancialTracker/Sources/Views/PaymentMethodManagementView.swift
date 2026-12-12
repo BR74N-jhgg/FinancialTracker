@@ -38,15 +38,15 @@ public struct PaymentMethodManagementView: View {
     }
     
     private var totalAssets: Double {
-        assetAccounts.reduce(0.0) { $0 + $1.currentBalance }
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).assets
     }
     
     private var totalLiabilities: Double {
-        liabilityAccounts.reduce(0.0) { $0 + abs($1.currentBalance) }
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).liabilities
     }
     
     private var netWorth: Double {
-        totalAssets - totalLiabilities
+        AccountBalanceManager.shared.calculateNetWorth(accounts: activeAccounts).netWorth
     }
     
     public var body: some View {

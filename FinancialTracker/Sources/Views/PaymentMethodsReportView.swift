@@ -20,9 +20,14 @@ struct PaymentMethodsReportView: View {
         var hasher = Hasher()
         hasher.combine(transactions.count)
         hasher.combine(appLanguage)
-        if let first = transactions.first {
-            hasher.combine(first.timestamp)
-            hasher.combine(first.amount)
+        for item in transactions {
+            hasher.combine(item.id)
+            hasher.combine(item.amount)
+            hasher.combine(item.typeRaw)
+            hasher.combine(item.isExcludedFromBudget)
+            hasher.combine(item.paymentMethod?.name)
+            hasher.combine(item.paymentMethod?.iconName)
+            hasher.combine(item.paymentMethod?.colorHex)
         }
         return hasher.finalize()
     }
@@ -37,7 +42,7 @@ struct PaymentMethodsReportView: View {
     private func computeMetrics() async {
         let defaultName = L10n.tr("Other", lang: appLanguage)
         let inputs: [PMInput] = transactions.compactMap { item in
-            guard item.type == .expense && !item.isExcludedFromBudget else { return nil }
+            guard !item.isDeleted && item.type == .expense && !item.isExcludedFromBudget else { return nil }
             let name = item.paymentMethod?.name ?? defaultName
             let icon = item.paymentMethod?.iconName ?? "creditcard"
             let color = item.paymentMethod?.colorHex ?? "#007AFF"

@@ -27,9 +27,12 @@ struct DayOfWeekReportView: View {
         var hasher = Hasher()
         hasher.combine(transactions.count)
         hasher.combine(appLanguage)
-        if let first = transactions.first {
-            hasher.combine(first.timestamp)
-            hasher.combine(first.amount)
+        for item in transactions {
+            hasher.combine(item.id)
+            hasher.combine(item.timestamp)
+            hasher.combine(item.amount)
+            hasher.combine(item.typeRaw)
+            hasher.combine(item.isExcludedFromBudget)
         }
         return hasher.finalize()
     }
@@ -41,7 +44,7 @@ struct DayOfWeekReportView: View {
     
     private func computeMetrics() async {
         let inputs: [ExpenseInput] = transactions.compactMap { item in
-            guard item.type == .expense && !item.isExcludedFromBudget else { return nil }
+            guard !item.isDeleted && item.type == .expense && !item.isExcludedFromBudget else { return nil }
             return ExpenseInput(timestamp: item.timestamp, amount: item.amount)
         }
         let lang = appLanguage

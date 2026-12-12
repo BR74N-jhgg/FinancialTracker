@@ -20,9 +20,29 @@ final class HapticFeedbackManager {
         return generator
     }()
     
+    lazy var successNotification: UINotificationFeedbackGenerator = {
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        return generator
+    }()
+    
+    var isHapticsEnabled: Bool {
+        if UserDefaults.standard.object(forKey: "enable_haptics") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "enable_haptics")
+    }
+    
     func playImpact() {
+        guard isHapticsEnabled else { return }
         mediumImpact.impactOccurred()
         mediumImpact.prepare() // Pre-warms the Taptic Engine for subsequent pulls
+    }
+    
+    func playSuccess() {
+        guard isHapticsEnabled else { return }
+        successNotification.notificationOccurred(.success)
+        successNotification.prepare()
     }
 }
 

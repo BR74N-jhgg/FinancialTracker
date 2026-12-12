@@ -27,9 +27,12 @@ public struct MerchantRuleEngine: Sendable {
         (["parknshop", "百佳"], "PARKnSHOP"),
         (["mannings", "萬寧"], "Mannings"),
         (["watsons", "屈臣氏"], "Watsons"),
-        (["lung fung", "龍豐"], "Lung Fung Mall"),
+        (["lung fung", "龍豐"], "Lung Fung"),
         (["don don donki", "donki"], "Don Don Donki"),
         (["sushiro", "壽司郎"], "Sushiro"),
+        (["keeta"], "Keeta"),
+        (["foodpanda"], "foodpanda"),
+        (["deliveroo"], "Deliveroo"),
         (["fortress", "豐澤"], "Fortress"),
         (["broadway", "百老滙"], "Broadway"),
         (["clp", "中電"], "CLP Power"),
@@ -43,10 +46,12 @@ public struct MerchantRuleEngine: Sendable {
             "nike", "adidas", "lululemon", "taobao", "淘寶", "amazon", "uniqlo", "zara", "muji"
         ]),
         ("Dining", [
+            "keeta", "foodpanda", "deliveroo", "openrice",
             "starbucks", "mcdonald", "kfc", "pacific coffee", "fairwood", "cafe de coral", "maxim", "sushiro",
             "genki", "tamjai", "samgor", "pizza hut", "subway", "bakehouse", "shake shack", "cha chaan teng",
+            "saizeriya", "mos burger", "jollibee", "pret a manger", "ichiran",
             "canteen", "coffee", "cafe", "restaurant",
-            "大快活", "大家樂", "美心", "壽司郎", "元氣", "譚仔", "三哥", "茶餐廳", "酒樓", "餐廳"
+            "大快活", "大家樂", "美心", "壽司郎", "元氣", "譚仔", "三哥", "薩莉亞", "茶餐廳", "酒樓", "餐廳"
         ]),
         ("Groceries", [
             "wellcome", "parknshop", "fusion", "marketplace", "city'super", "donki", "don don donki",
@@ -210,6 +215,11 @@ public struct MerchantRuleEngine: Sendable {
     public static func normalizeMerchantName(from rawMerchant: String?, cardName: String? = nil) -> String {
         let rawClean = rawMerchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if rawClean.isEmpty || rawClean.lowercased() == "wallet purchase" {
+            let cleanCard = (cardName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowerCard = cleanCard.lowercased()
+            if lowerCard.contains("octopus") || lowerCard.contains("八達通") {
+                return "Octopus"
+            }
             return "Wallet Purchase"
         }
 
@@ -231,7 +241,10 @@ public struct MerchantRuleEngine: Sendable {
         let cleanCard = (cardName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         if cleanMerch.isEmpty {
-            return "Octopus"
+            if cleanCard.contains("octopus") || cleanCard.contains("八達通") {
+                return "Octopus"
+            }
+            return "Other"
         }
 
         let searchTarget = "\(cleanMerch) \(rawLower) \(cleanCard)"
@@ -241,7 +254,7 @@ public struct MerchantRuleEngine: Sendable {
             }
         }
 
-        return "Groceries"
+        return "Other"
     }
 
     public static func iconForCategory(_ name: String) -> String {
@@ -254,7 +267,8 @@ public struct MerchantRuleEngine: Sendable {
         case "Entertainment": return "tv.fill"
         case "Health & Fitness": return "heart.fill"
         case "Shopping": return "bag.fill"
-        default: return "cart.fill"
+        case "Other": return "ellipsis.circle.fill"
+        default: return "tag.fill"
         }
     }
 
@@ -268,7 +282,8 @@ public struct MerchantRuleEngine: Sendable {
         case "Entertainment": return "#FF2D55"
         case "Health & Fitness": return "#FF3B30"
         case "Shopping": return "#AF52DE"
-        default: return "#FF9500"
+        case "Other": return "#8E8E93"
+        default: return "#007AFF"
         }
     }
 
