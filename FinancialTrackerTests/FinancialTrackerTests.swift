@@ -95,7 +95,7 @@ struct IntentParsingTests {
     @MainActor
     @Test("Recalculates Asset, Liability, and Net Worth accurately across Expenses and AAVS Transfers")
     func testAccountBalanceAndTransferCalculation() throws {
-        let schema = Schema(versionedSchema: WorthlySchemaV1.self)
+        let schema = Schema(versionedSchema: CurrentWorthlySchema.self)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = container.mainContext
@@ -151,7 +151,7 @@ struct IntentParsingTests {
     @MainActor
     @Test("Processes due recurring rules with ruleId linking and respects isPaused and 12-item cap")
     func testRecurringPaymentsCatchUpAndPause() throws {
-        let schema = Schema(versionedSchema: WorthlySchemaV1.self)
+        let schema = Schema(versionedSchema: CurrentWorthlySchema.self)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = container.mainContext
@@ -209,7 +209,7 @@ struct IntentParsingTests {
     @MainActor
     @Test("Exports valid RFC 4180 CSV and performs lossless JSON backup/restore round-trip")
     func testBackupJSONRoundTripAndCSVExport() throws {
-        let schema = Schema(versionedSchema: WorthlySchemaV1.self)
+        let schema = Schema(versionedSchema: CurrentWorthlySchema.self)
         let config1 = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container1 = try ModelContainer(for: schema, configurations: [config1])
         let context1 = container1.mainContext
@@ -303,5 +303,62 @@ struct IntentParsingTests {
         #expect(AnalyticsTimePeriod.last3Months.filter(all, referenceDate: refDate).count == 3)
         #expect(AnalyticsTimePeriod.thisYear.filter(all, referenceDate: refDate).count == 4)
         #expect(AnalyticsTimePeriod.allTime.filter(all, referenceDate: refDate).count == 5)
+        #expect(AnalyticsTimePeriod.thisMonth.budgetMonthMultiplier(from: refDate) == 1.0)
+        #expect(AnalyticsTimePeriod.last3Months.budgetMonthMultiplier(from: refDate) == 3.0)
+        #expect(AnalyticsTimePeriod.thisYear.budgetMonthMultiplier(from: refDate) == 10.0)
+        #expect(AnalyticsTimePeriod.allTime.budgetMonthMultiplier(from: refDate) == nil)
+    }
+
+    // MARK: - 12. Phase 2B: Per-Category Monthly Budgets & Legacy v1.3 Backup Compatibility
+    @MainActor
+    @Test("Persists per-category monthly budgets across JSON backup/restore and imports v1.3 archives without monthlyBudget")
+    func testCategoryMonthlyBudgetBackupAndLegacyCompatibility() throws {
+        let schema = Schema(versionedSchema: CurrentWorthlySchema.self)
+        let config1 = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container1 = try ModelContainer(for: schema, configurations: [config1])
+        let context1 = container1.mainContext
+
+        let dining = CategoryItem(name: "Dining", iconName: "fork.knife", colorHex: "#FF9500", monthlyBudget: 3500.0)
+        let invalidCap = CategoryItem(name: "Other", iconName: "tag.fill", colorHex: "#8E8E93", monthlyBudget: -50.0)
+        context1.insert(dining)
+        context1.insert(invalidCap)
+        #expect(dining.activeMonthlyBudget == 3500.0)
+        #expect(invalidCap.activeMonthlyBudget == nil)
+
+        let jsonData = try BackupManager.shared.exportJSONData(context: context1)
+
+        let config2 = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container2 = try ModelContainer(for: schema, configurations: [config2])
+        let context2 = container2.mainContext
+
+        let summary = try BackupManager.shared.importJSONData(jsonData, context: context2)
+        #expect(summary.categoriesRestored == 2)
+
+        let restoredCats = try context2.fetch(FetchDescriptor<CategoryItem>())
+        let restoredDining = restoredCats.first(where: { $0.name == "Dining" })
+        let restoredOther = restoredCats.first(where: { $0.name == "Other" })
+        #expect(restoredDining?.activeMonthlyBudget == 3500.0)
+        #expect(restoredOther?.activeMonthlyBudget == nil)
+
+        // Verify backward-compatible decoding of a v1.3.0 JSON archive where CategoryBackupDTO lacked monthlyBudget
+        let legacyJSON = """
+        {
+          "accounts": [],
+          "categories": [
+            {
+              "colorHex": "#AF52DE",
+              "iconName": "bag.fill",
+              "id": "11111111-2222-3333-4444-555555555555",
+              "name": "Legacy Shopping"
+            }
+          ],
+          "exportedAt": "2026-10-31T10:00:00Z",
+          "recurringRules": [],
+          "schemaVersion": "1.3.0",
+          "transactions": []
+        }
+        """.data(using: .utf8)!
+        let legacySummary = try BackupManager.shared.importJSONData(legacyJSON, context: context2)
+        #expect(legacySummary.categoriesRestored == 1)
     }
 }

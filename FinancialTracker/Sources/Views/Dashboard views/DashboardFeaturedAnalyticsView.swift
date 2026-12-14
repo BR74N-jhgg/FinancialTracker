@@ -13,6 +13,7 @@ public struct DashboardFeaturedAnalyticsView: View {
     public let dayOfWeek: [DashboardDayItem]
     public let cashFlow: [DashboardFlowBar]
     public let categories: [DashboardCatShare]
+    public let categoryBudgetAlerts: [DashboardCatShare]
     public let paymentMethods: [DashboardMethodItem]
     public let topMerchants: [DashboardMerchantItem]
     public let defaultCurrency: String
@@ -25,6 +26,7 @@ public struct DashboardFeaturedAnalyticsView: View {
         dayOfWeek: [DashboardDayItem],
         cashFlow: [DashboardFlowBar],
         categories: [DashboardCatShare],
+        categoryBudgetAlerts: [DashboardCatShare] = [],
         paymentMethods: [DashboardMethodItem],
         topMerchants: [DashboardMerchantItem],
         defaultCurrency: String,
@@ -36,6 +38,7 @@ public struct DashboardFeaturedAnalyticsView: View {
         self.dayOfWeek = dayOfWeek
         self.cashFlow = cashFlow
         self.categories = categories
+        self.categoryBudgetAlerts = categoryBudgetAlerts
         self.paymentMethods = paymentMethods
         self.topMerchants = topMerchants
         self.defaultCurrency = defaultCurrency
@@ -52,6 +55,52 @@ public struct DashboardFeaturedAnalyticsView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
+            }
+            
+            if !categoryBudgetAlerts.isEmpty, let topAlert = categoryBudgetAlerts.first, let cap = topAlert.monthlyBudget, cap > 0 {
+                let isOver = topAlert.total > cap
+                let pct = Int(((topAlert.total / cap) * 100).rounded())
+                Button {
+                    withAnimation(.spring(response: 0.3)) {
+                        activeSnapshot = "categories"
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isOver ? "exclamationmark.triangle.fill" : "bell.badge.fill")
+                            .font(.caption)
+                            .foregroundStyle(isOver ? .red : .orange)
+                        
+                        Text(
+                            isOver
+                            ? "\(topAlert.name): \(L10n.tr("Over Budget", lang: appLanguage)) (\(isPrivacyMode ? "••%" : "\(pct)%"))"
+                            : "\(topAlert.name): \(isPrivacyMode ? "••%" : "\(pct)%") \(L10n.tr("of budget", lang: appLanguage))"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        
+                        if categoryBudgetAlerts.count > 1 {
+                            Text("+\(categoryBudgetAlerts.count - 1)")
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background((isOver ? Color.red : Color.orange).opacity(0.15))
+                                .foregroundStyle(isOver ? .red : .orange)
+                                .clipShape(Capsule())
+                        }
+                        
+                        Spacer()
+                        
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background((isOver ? Color.red : Color.orange).opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
             }
             
             ScrollView(.horizontal, showsIndicators: false) {

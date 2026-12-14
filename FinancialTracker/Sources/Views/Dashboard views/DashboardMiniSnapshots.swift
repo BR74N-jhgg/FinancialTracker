@@ -55,11 +55,13 @@ public struct DashboardCatShare: Identifiable, Equatable, Sendable {
     public let name: String
     public let colorHex: String
     public let total: Double
+    public let monthlyBudget: Double?
     
-    public init(name: String, colorHex: String, total: Double) {
+    public init(name: String, colorHex: String, total: Double, monthlyBudget: Double? = nil) {
         self.name = name
         self.colorHex = colorHex
         self.total = total
+        self.monthlyBudget = monthlyBudget
     }
 }
 
@@ -94,6 +96,7 @@ public struct DashboardMetricsSnapshot: Equatable, Sendable {
     public let dayOfWeek: [DashboardDayItem]
     public let cashFlow: [DashboardFlowBar]
     public let categories: [DashboardCatShare]
+    public let categoryBudgetAlerts: [DashboardCatShare]
     public let paymentMethods: [DashboardMethodItem]
     public let topMerchants: [DashboardMerchantItem]
     
@@ -104,6 +107,7 @@ public struct DashboardMetricsSnapshot: Equatable, Sendable {
         dayOfWeek: [DashboardDayItem],
         cashFlow: [DashboardFlowBar],
         categories: [DashboardCatShare],
+        categoryBudgetAlerts: [DashboardCatShare] = [],
         paymentMethods: [DashboardMethodItem],
         topMerchants: [DashboardMerchantItem]
     ) {
@@ -113,6 +117,7 @@ public struct DashboardMetricsSnapshot: Equatable, Sendable {
         self.dayOfWeek = dayOfWeek
         self.cashFlow = cashFlow
         self.categories = categories
+        self.categoryBudgetAlerts = categoryBudgetAlerts
         self.paymentMethods = paymentMethods
         self.topMerchants = topMerchants
     }
@@ -194,19 +199,41 @@ public struct MiniCategorySnapshot: View {
                 }
                 .frame(width: 100, height: 100)
                 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(data) { item in
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Color(hex: item.colorHex))
-                                .frame(width: 8, height: 8)
-                            Text(item.name)
-                                .font(.caption)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(isPrivacyMode ? "••••" : String(format: "%@ %.0f", currency, item.total))
-                                .font(.caption.bold())
-                                .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(Color(hex: item.colorHex))
+                                    .frame(width: 8, height: 8)
+                                Text(item.name)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer()
+                                if let cap = item.monthlyBudget, cap > 0 {
+                                    let isOver = item.total > cap
+                                    Text(
+                                        isPrivacyMode
+                                        ? "•••• / ••••"
+                                        : String(format: "%@ %.0f / %.0f", currency, item.total, cap)
+                                    )
+                                    .font(.caption.bold())
+                                    .foregroundStyle(isOver ? .red : .primary)
+                                    .lineLimit(1)
+                                } else {
+                                    Text(isPrivacyMode ? "••••" : String(format: "%@ %.0f", currency, item.total))
+                                        .font(.caption.bold())
+                                        .lineLimit(1)
+                                }
+                            }
+                            
+                            if let cap = item.monthlyBudget, cap > 0 {
+                                let ratio = item.total / cap
+                                let tintColor: Color = ratio > 1.0 ? .red : (ratio > 0.8 ? .orange : Color(hex: item.colorHex))
+                                ProgressView(value: min(1.0, max(0.0, ratio)))
+                                    .tint(tintColor)
+                                    .scaleEffect(x: 1.0, y: 0.75, anchor: .center)
+                            }
                         }
                     }
                 }

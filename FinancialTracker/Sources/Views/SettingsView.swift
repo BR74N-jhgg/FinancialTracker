@@ -258,16 +258,24 @@ public struct SettingsView: View {
     private var organizationSection: some View {
         Section(L10n.tr("Organization", lang: appLanguage)) {
             NavigationLink {
-                CategoryManagementView()
+                CategoryManagementView(isModal: false)
             } label: {
                 HStack {
                     Label(L10n.tr("Manage Categories", lang: appLanguage), systemImage: "tag.fill")
                         .lineLimit(1)
                     Spacer()
-                    Text("\(categories.count)")
-                        .foregroundStyle(.secondary)
-                        .font(.subheadline)
-                        .lineLimit(1)
+                    let budgetedCount = categories.filter { !$0.isDeleted && $0.activeMonthlyBudget != nil }.count
+                    if budgetedCount > 0 {
+                        Text("\(budgetedCount) \(L10n.tr("budgets", lang: appLanguage)) • \(categories.count)")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                    } else {
+                        Text("\(categories.count)")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                    }
                 }
             }
             

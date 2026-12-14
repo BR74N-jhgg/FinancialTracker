@@ -44,6 +44,21 @@ public enum AnalyticsTimePeriod: String, CaseIterable, Identifiable, Sendable {
         }
         return referenceDate
     }
+    
+    /// Multiplier applied to monthly category budgets for the selected time window (nil for All Time)
+    public func budgetMonthMultiplier(from referenceDate: Date = Date()) -> Double? {
+        switch self {
+        case .thisMonth, .lastMonth:
+            return 1.0
+        case .last3Months:
+            return 3.0
+        case .thisYear:
+            let elapsedMonths = max(1, Calendar.current.component(.month, from: referenceDate))
+            return Double(elapsedMonths)
+        case .allTime:
+            return nil
+        }
+    }
 }
 
 public enum AnalyticsReportType: String, CaseIterable, Identifiable {
@@ -150,12 +165,14 @@ public struct CatTotal: Identifiable, Equatable, Sendable {
     public let icon: String
     public let colorHex: String
     public let total: Double
+    public let budgetCap: Double?
     
-    public init(name: String, icon: String, colorHex: String, total: Double) {
+    public init(name: String, icon: String, colorHex: String, total: Double, budgetCap: Double? = nil) {
         self.name = name
         self.icon = icon
         self.colorHex = colorHex
         self.total = total
+        self.budgetCap = budgetCap
     }
 }
 

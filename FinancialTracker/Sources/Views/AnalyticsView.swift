@@ -175,7 +175,11 @@ public struct AnalyticsView: View {
                         case .topMerchants:
                             TopMerchantsReportView(transactions: periodTransactions, currency: defaultCurrency)
                         case .categories:
-                            CategoryBreakdownReportView(transactions: periodTransactions, currency: defaultCurrency)
+                            CategoryBreakdownReportView(
+                                transactions: periodTransactions,
+                                currency: defaultCurrency,
+                                budgetMonthMultiplier: selectedPeriod.budgetMonthMultiplier()
+                            )
                         }
                     }
                 }

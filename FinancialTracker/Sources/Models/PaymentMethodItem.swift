@@ -18,9 +18,45 @@ public enum AccountType: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public typealias PaymentMethodItem = WorthlySchemaV1.PaymentMethodItem
+public typealias PaymentMethodItem = WorthlySchemaV2.PaymentMethodItem
 
+// MARK: - Frozen V1 PaymentMethodItem (1.3.0)
 extension WorthlySchemaV1 {
+    @Model
+    public final class PaymentMethodItem {
+        public var id: UUID = UUID()
+        public var name: String = ""
+        public var iconName: String = "creditcard.fill"
+        public var colorHex: String = "#007AFF"
+        public var accountTypeRaw: String = AccountType.asset.rawValue
+        public var initialBalance: Double = 0.0
+        public var currentBalance: Double = 0.0
+        public var statementDay: Int? = nil
+        
+        public init(
+            id: UUID = UUID(),
+            name: String = "",
+            iconName: String = "creditcard.fill",
+            colorHex: String = "#007AFF",
+            accountTypeRaw: String = AccountType.asset.rawValue,
+            initialBalance: Double = 0.0,
+            currentBalance: Double = 0.0,
+            statementDay: Int? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.iconName = iconName
+            self.colorHex = colorHex
+            self.accountTypeRaw = accountTypeRaw
+            self.initialBalance = initialBalance
+            self.currentBalance = currentBalance
+            self.statementDay = statementDay
+        }
+    }
+}
+
+// MARK: - V2 PaymentMethodItem (1.4.0)
+extension WorthlySchemaV2 {
 @Model
 public final class PaymentMethodItem {
     public var id: UUID = UUID()

@@ -197,7 +197,28 @@ public enum L10n {
         "Restore Completed": "資料還原完成",
         "Backup Error": "備份錯誤",
         "Couldn't open your data": "無法開啟資料庫",
-        "Retry": "重試"
+        "Retry": "重試",
+        "Category Budgets": "分類預算",
+        "Manage Budgets": "設定分類預算",
+        "budgets": "個預算",
+        "set": "已設定",
+        "Tap any category below to set an optional monthly spending limit.": "點擊下方任何分類即可設定每月消費預算上限。",
+        "Exceeds total budget by": "超出總月度預算",
+        "Unallocated": "未分配預算",
+        "Tap a category to edit its name, icon, color, or monthly budget limit.": "點擊分類即可修改名稱、圖標、顏色或每月預算上限。",
+        "No monthly limit": "不設每月上限",
+        "Category Name": "分類名稱",
+        "Name (e.g. Coffee, Pets, Rent)": "名稱 (例如：咖啡、寵物、租金)",
+        "Monthly Budget Limit (Optional)": "每月預算上限 (選填)",
+        "Leave blank if you don't want a spending cap for this category.": "如無須限制此分類開支，留空即可。",
+        "Share of Monthly Budget": "佔總每月預算比例",
+        "Preview": "預覽",
+        "Choose Icon": "選擇圖標",
+        "Choose Color": "選擇顏色",
+        "New Category": "新增分類",
+        "Edit Category": "編輯分類",
+        "day": "日",
+        "month": "月"
     ]
     
     public static func tr(_ key: String, lang: String = "en") -> String {

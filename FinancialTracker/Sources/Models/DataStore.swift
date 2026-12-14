@@ -24,7 +24,7 @@ public final class AppDataStore {
     }
     
     private static func makeContainer() -> ModelContainer {
-        let schema = Schema(versionedSchema: WorthlySchemaV1.self)
+        let schema = Schema(versionedSchema: CurrentWorthlySchema.self)
         
         if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
             let sqliteURL = containerURL.appendingPathComponent("FinancialTracker.sqlite")
@@ -34,8 +34,15 @@ public final class AppDataStore {
                 storeLoadError = nil
                 return container
             } catch {
-                storeLoadError = error.localizedDescription
-                logger.error("Failed to open App Group ModelContainer: \(error.localizedDescription, privacy: .public)")
+                logger.warning("Staged migration open failed (\(error.localizedDescription, privacy: .public)); attempting automatic lightweight migration...")
+                do {
+                    let fallbackContainer = try ModelContainer(for: schema, configurations: [config])
+                    storeLoadError = nil
+                    return fallbackContainer
+                } catch {
+                    storeLoadError = error.localizedDescription
+                    logger.error("Failed to open App Group ModelContainer: \(error.localizedDescription, privacy: .public)")
+                }
             }
         } else {
             storeLoadError = "Shared App Group container (\(appGroupIdentifier)) is unavailable."
@@ -408,6 +415,15 @@ public struct CategoryBackupDTO: Codable, Sendable {
     public let name: String
     public let iconName: String
     public let colorHex: String
+    public let monthlyBudget: Double?
+    
+    public init(id: UUID, name: String, iconName: String, colorHex: String, monthlyBudget: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.iconName = iconName
+        self.colorHex = colorHex
+        self.monthlyBudget = monthlyBudget
+    }
 }
 
 public struct AccountBackupDTO: Codable, Sendable {
@@ -531,10 +547,16 @@ public final class BackupManager {
         let transactions = try context.fetch(FetchDescriptor<TransactionItem>()).filter { !$0.isDeleted }
 
         let archive = WorthlyBackupArchive(
-            schemaVersion: "1.3.0",
+            schemaVersion: "1.4.0",
             exportedAt: Date(),
             categories: categories.map {
-                CategoryBackupDTO(id: $0.id, name: $0.name, iconName: $0.iconName, colorHex: $0.colorHex)
+                CategoryBackupDTO(
+                    id: $0.id,
+                    name: $0.name,
+                    iconName: $0.iconName,
+                    colorHex: $0.colorHex,
+                    monthlyBudget: $0.activeMonthlyBudget
+                )
             },
             accounts: accounts.map {
                 AccountBackupDTO(
@@ -616,8 +638,18 @@ public final class BackupManager {
 
         var catCount = 0
         for dto in archive.categories {
-            if !existingCategories.contains(where: { $0.id == dto.id || $0.name.localizedCaseInsensitiveCompare(dto.name) == .orderedSame }) {
-                let newCat = CategoryItem(id: dto.id, name: dto.name, iconName: dto.iconName, colorHex: dto.colorHex)
+            if let existing = existingCategories.first(where: { $0.id == dto.id || $0.name.localizedCaseInsensitiveCompare(dto.name) == .orderedSame }) {
+                if existing.activeMonthlyBudget == nil, let importedBudget = dto.monthlyBudget, importedBudget > 0 {
+                    existing.monthlyBudget = importedBudget
+                }
+            } else {
+                let newCat = CategoryItem(
+                    id: dto.id,
+                    name: dto.name,
+                    iconName: dto.iconName,
+                    colorHex: dto.colorHex,
+                    monthlyBudget: dto.monthlyBudget
+                )
                 context.insert(newCat)
                 existingCategories.append(newCat)
                 catCount += 1

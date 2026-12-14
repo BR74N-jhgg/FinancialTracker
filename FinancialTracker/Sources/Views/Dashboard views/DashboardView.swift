@@ -49,6 +49,12 @@ public struct DashboardView: View {
         hasher.combine(monthlyBudget)
         hasher.combine(appLanguage)
         hasher.combine(defaultCurrency)
+        for cat in allCategories where !cat.isDeleted {
+            hasher.combine(cat.id)
+            hasher.combine(cat.name)
+            hasher.combine(cat.colorHex)
+            hasher.combine(cat.monthlyBudget ?? -1.0)
+        }
         for item in transactions {
             hasher.combine(item.id)
             hasher.combine(item.amount)
@@ -138,6 +144,7 @@ public struct DashboardView: View {
                         dayOfWeek: metrics.dayOfWeek,
                         cashFlow: metrics.cashFlow,
                         categories: metrics.categories,
+                        categoryBudgetAlerts: metrics.categoryBudgetAlerts,
                         paymentMethods: metrics.paymentMethods,
                         topMerchants: metrics.topMerchants,
                         defaultCurrency: defaultCurrency,
@@ -389,10 +396,23 @@ public struct DashboardView: View {
         var weekTotals: [Int: Double] = [1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0]
         var catTotals = [String: Double]()
         var catColors = [String: String]()
+        var catBudgets = [String: Double]()
+        for cat in allCategories where !cat.isDeleted {
+            catColors[cat.name] = cat.colorHex
+            if let cap = cat.activeMonthlyBudget {
+                catBudgets[cat.name] = cap
+            }
+        }
         var methodTotals = [String: Double]()
         var methodColors = [String: String]()
         var merchantTotals = [String: Double]()
         
+        for cat in allCategories where !cat.isDeleted {
+            hasher.combine(cat.id)
+            hasher.combine(cat.name)
+            hasher.combine(cat.colorHex)
+            hasher.combine(cat.monthlyBudget ?? -1.0)
+        }
         for item in transactions {
             guard !item.isDeleted else { continue }
             let isCurrentMonth = calendar.isDate(item.timestamp, equalTo: now, toGranularity: .month)
@@ -424,6 +444,9 @@ public struct DashboardView: View {
             if catColors[catName] == nil {
                 catColors[catName] = catColor
             }
+            if catBudgets[catName] == nil, let cap = item.category?.activeMonthlyBudget {
+                catBudgets[catName] = cap
+            }
             
             methodTotals[pmName, default: 0.0] += amount
             if methodColors[pmName] == nil {
@@ -453,11 +476,30 @@ public struct DashboardView: View {
         ]
         
         let categoryItems = catTotals.map { name, total in
-            DashboardCatShare(name: name, colorHex: catColors[name] ?? "#007AFF", total: total)
+            DashboardCatShare(
+                name: name,
+                colorHex: catColors[name] ?? "#007AFF",
+                total: total,
+                monthlyBudget: catBudgets[name]
+            )
         }
         .sorted { $0.total > $1.total }
         .prefix(4)
         .map { $0 }
+        
+        // Alert when any budgeted category reaches >= 80% of its monthly cap
+        let budgetAlerts = catBudgets.compactMap { name, cap -> DashboardCatShare? in
+            guard cap > 0 else { return nil }
+            let spent = catTotals[name] ?? 0.0
+            guard (spent / cap) >= 0.80 else { return nil }
+            return DashboardCatShare(
+                name: name,
+                colorHex: catColors[name] ?? "#007AFF",
+                total: spent,
+                monthlyBudget: cap
+            )
+        }
+        .sorted { ($0.total / max(1.0, $0.monthlyBudget ?? 1.0)) > ($1.total / max(1.0, $1.monthlyBudget ?? 1.0)) }
         
         let methodItems = methodTotals.map { name, total in
             DashboardMethodItem(name: name, colorHex: methodColors[name] ?? "#007AFF", total: total)
@@ -480,6 +522,7 @@ public struct DashboardView: View {
             dayOfWeek: dayOfWeekItems,
             cashFlow: cashFlowItems,
             categories: categoryItems,
+            categoryBudgetAlerts: budgetAlerts,
             paymentMethods: methodItems,
             topMerchants: merchantItems
         )
