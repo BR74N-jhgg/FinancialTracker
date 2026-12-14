@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import SwiftData
 import Charts
 
 public enum AnalyticsTimePeriod: String, CaseIterable, Identifiable, Sendable {
